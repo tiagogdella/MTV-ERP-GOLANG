@@ -311,7 +311,8 @@ Convenções:
   *(Tailwind 4 via `@tailwindcss/vite` — o módulo `@nuxtjs/tailwindcss` que os tutoriais citam ainda é Tailwind 3)*
 - [x] Configurar Pinia (store de auth com token JWT)
   *(feito em 2026-10-28 — `pinia@4.1.0` + `@pinia/nuxt@1.0.3` fixos. Decisão: **SPA** (`ssr: false`) — ERP interno atrás de login não precisa de SEO, e o token no `localStorage` só existe no navegador; deploy vira arquivos estáticos, sem servidor Node no cluster. `stores/auth.ts` (token em memória + `localStorage`, `isLoggedIn` com `computed`), `middleware/auth.global.ts` (sem token → `/login`; com token no `/login` → `/`) — é conforto, não segurança: quem protege é o `RequireAuth` do gateway. `composables/useApi.ts`: `$fetch.create` com `baseURL` do `runtimeConfig.public.apiBase` (sobrescrevível por `NUXT_PUBLIC_API_BASE`), `onRequest` põe o `Authorization: Bearer`, `onResponseError` com 401 (token expirado) faz logout + vai pro login. O login usa `$fetch` puro de propósito: lá 401 é "senha errada", não "sessão expirada")*
-- [ ] Configurar TanStack Query pra Vue (client de dados apontando pro api-gateway)
+- [-] ~~Configurar TanStack Query pra Vue (client de dados apontando pro api-gateway)~~
+  *(riscado do MVP em 2026-11-18 — o app não tem o problema que ele resolve: cada tela busca o que precisa no `onMounted`/`watch`, sem lentidão nem buscas repetidas que incomodem. Uma dependência a menos; volta à mesa se aparecer cache/sincronização entre telas como dor real)*
 - [x] Configurar VeeValidate + Zod (schema de validação de formulário compartilhado)
   *(feito em 2026-11-03 junto com a tela de compra — ver abaixo)*
   📚 Estudar: VeeValidate + Zod — como conectar schema Zod ao form do VeeValidate pra validação tipada
