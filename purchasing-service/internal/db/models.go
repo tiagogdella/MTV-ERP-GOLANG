@@ -23,3 +23,15 @@ type PurchaseItem struct {
 	Safra	   string          `gorm:"not null"`
 	Quantity   decimal.Decimal `gorm:"type:numeric(12,4);not null"`
 }
+
+type OutboxEvent struct {
+	ID          string    `gorm:"type:uuid;primaryKey"`
+	EventType   string    `gorm:"not null"`
+	Payload     []byte    `gorm:"type:bytea;not null"`
+	CreatedAt   time.Time
+	PublishedAt *time.Time
+}
+
+func (OutboxEvent) TableName() string {
+	return "outbox"
+}

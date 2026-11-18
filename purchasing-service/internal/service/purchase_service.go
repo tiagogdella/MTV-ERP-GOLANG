@@ -12,7 +12,11 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 	"mtv-erp/purchasing-service/internal/db"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
 	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
@@ -22,6 +26,8 @@ var (
 	invoiceNumberPattern = regexp.MustCompile(`^\d{1,9}$`)
 	harvestPattern       = regexp.MustCompile(`^(0[1-9]|1[0-2])/\d{4}$`)
 )
+
+const purchaseCreatedEventType = "purchase.created"
 
 type PurchaseService struct {
 	purchaseRepo    *db.PurchaseRepository
@@ -72,6 +78,7 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 	}
 
 	purchase := &db.Purchase{
+		ID:            uuid.NewString(), // NOVO
 		SupplierID:    input.SupplierID,
 		InvoiceNumber: input.InvoiceNumber,
 		InvoiceDate:   input.InvoiceDate,
@@ -102,6 +109,7 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 		}
 
 		items = append(items, db.PurchaseItem{
+			ID:        uuid.NewString(), // NOVO
 			ProductID: itemInput.ProductID,
 			UnitID:    itemInput.UnitID,
 			Safra:     itemInput.Safra,
@@ -110,7 +118,12 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 		kgByItem = append(kgByItem, kg)
 	}
 
-	if err := s.purchaseRepo.Create(purchase, items); err != nil {
+	event, err := buildPurchaseCreatedEvent(purchase, items, kgByItem) // NOVO
+	if err != nil { // NOVO
+		return nil, status.Errorf(codes.Internal, "falha ao montar o evento da compra: %v", err) // NOVO
+	} // NOVO
+
+	if err := s.purchaseRepo.Create(purchase, items, event); err != nil { // NOVO: passa o event
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return nil, status.Errorf(codes.AlreadyExists, "a nota fiscal %q já foi lançada para este fornecedor", input.InvoiceNumber)
 		}
@@ -185,3 +198,35 @@ func translateCatalogError(err error, prefix string) error {
 		return status.Errorf(codes.Internal, "%serro ao consultar o catálogo: %s", prefix, st.Message())
 	}
 }
+
+func buildPurchaseCreatedEvent(purchase *db.Purchase, items []db.PurchaseItem, kgByItem []decimal.Decimal) (*db.OutboxEvent, error) {
+	eventItems := make([]*purchasingv1.PurchaseCreatedItem, 0, len(items))
+	for i, item := range items {
+		eventItems = append(eventItems, &purchasingv1.PurchaseCreatedItem{
+			PurchaseItemId: item.ID,
+			ProductId:      item.ProductID,
+			Harvest:        item.Safra,
+			QuantityKg:     kgByItem[i].String(),
+		})
+	}
+
+	event := &purchasingv1.PurchaseCreated{
+		EventId:    uuid.NewString(),
+		OccurredAt: timestamppb.Now(),
+		PurchaseId: purchase.ID,
+		ReceivedAt: purchase.InvoiceDate.Format("2006-01-02"),
+		Items:      eventItems,
+	}
+
+	payload, err := proto.Marshal(event)
+	if err != nil {
+		return nil, err
+	}
+
+	return &db.OutboxEvent{
+		ID:        event.EventId,
+		EventType: purchaseCreatedEventType,
+		Payload:   payload,
+	}, nil
+}
+

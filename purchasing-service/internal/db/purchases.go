@@ -12,7 +12,7 @@ func NewPurchaseRepository(db *gorm.DB) *PurchaseRepository {
 	return &PurchaseRepository{db: db}
 }
 
-func (r *PurchaseRepository) Create(purchase *Purchase, items []PurchaseItem) error {
+func (r *PurchaseRepository) Create(purchase *Purchase, items []PurchaseItem, event *OutboxEvent) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(purchase).Error; err != nil {
 			return err
@@ -25,6 +25,7 @@ func (r *PurchaseRepository) Create(purchase *Purchase, items []PurchaseItem) er
 			}
 		}
 
-		return nil
+		return tx.Create(event).Error
 	})
 }
+
