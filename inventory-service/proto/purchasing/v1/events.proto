@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package purchasing.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "mtv-erp/inventory-service/internal/pb/purchasing/v1;purchasingv1";
+
+// Publicado quando uma compra é lançada (evento CompraLançada).
+// Contrato: só acrescentar campos novos com números novos; nunca reutilizar ou mudar o tipo de um número.
+message PurchaseCreated {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string purchase_id = 3;
+  string received_at = 4;
+  repeated PurchaseCreatedItem items = 5;
+}
+
+message PurchaseCreatedItem {
+  string purchase_item_id = 1;
+  string product_id = 2;
+  string harvest = 3;
+  string quantity_kg = 4;
+}
