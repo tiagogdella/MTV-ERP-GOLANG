@@ -28,4 +28,3 @@ func (r *PurchaseRepository) Create(purchase *Purchase, items []PurchaseItem, ev
 		return tx.Create(event).Error
 	})
 }
-

@@ -38,7 +38,8 @@ Trocar a chamada por "gravar a compra e publicar no RabbitMQ" sozinho não resol
 
 ### 5. Consumidor idempotente no inventory-service
 - Entrega é **at-least-once**: o relay pode publicar o mesmo evento duas vezes (caiu entre o confirm e o `UPDATE published_at`) e o broker pode reentregar (consumidor caiu antes do ack).
-- Tabela `processed_events (event_id UUID PRIMARY KEY, processed_at)` no banco do inventory. Numa **mesma transação**: insere o `event_id`, cria os lotes e as movimentações de entrada. Se o `event_id` já existe, a transação é descartada e a mensagem recebe ack (já processada).
+- **Chave de idempotência = `lots.purchase_item_id`, que passa a ser `UNIQUE`** (migration nova no inventory). É a chave de negócio natural: um item de compra gera exatamente um lote (ADR-0006). Numa **mesma transação**, o consumidor cria os lotes e as movimentações de entrada só dos itens que ainda não têm lote; se todos já existem, só dá ack.
+  - Por que não só `event_id` (tabela `processed_events`): achado do QA em 2026-11-19 — durante a transição, o `CreateLot` síncrono e o evento criariam o lote do mesmo item duas vezes, e os lotes síncronos não têm `event_id`. A constraint no banco protege nesse caso e contra qualquer bug futuro, não só contra reentrega. Conferido antes: produção tinha 8 lotes para 8 `purchase_item_id` distintos (sem duplicata que impedisse a constraint).
 - Ack manual, **só depois do commit**. Prefetch baixo.
 - Mensagem que nunca vai dar certo (payload inválido) não pode voltar pra fila em loop: `nack` sem requeue → dead-letter queue `inventory.purchase-created.dlq` (via `x-dead-letter-exchange`). Erro transitório (banco fora) → `nack` com requeue.
 

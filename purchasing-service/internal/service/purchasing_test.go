@@ -8,6 +8,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -17,13 +18,14 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"mtv-erp/purchasing-service/internal/db"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
 	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
-	"github.com/google/uuid"
+	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 )
 
-func setupTestService(t *testing.T) (*PurchaseService, *fakeCatalogClient, *fakeInventoryClient) {
+func setupTestService(t *testing.T) (*PurchaseService, *fakeCatalogClient, *fakeInventoryClient, *db.OutboxRepository) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -52,15 +54,16 @@ func setupTestService(t *testing.T) (*PurchaseService, *fakeCatalogClient, *fake
 	require.NoError(t, err)
 
 	purchaseRepo := db.NewPurchaseRepository(database)
+	outboxRepo := db.NewOutboxRepository(database)
 	catalogClient := &fakeCatalogClient{}
 	inventoryClient := &fakeInventoryClient{}
 	svc := NewPurchaseService(purchaseRepo, catalogClient, inventoryClient)
 
-	return svc, catalogClient, inventoryClient
+	return svc, catalogClient, inventoryClient, outboxRepo
 }
 
 func TestCreatePurchase_Success(t *testing.T) {
-	svc, catalogClient, inventoryClient := setupTestService(t)
+	svc, catalogClient, inventoryClient, outboxRepo := setupTestService(t)
 	ctx := context.Background()
 
 	supplierID := uuid.NewString()
@@ -111,12 +114,33 @@ func TestCreatePurchase_Success(t *testing.T) {
 	_, err = svc.CreatePurchase(ctx, input)
 	assert.Equal(t, codes.AlreadyExists, status.Code(err))
 
+	events, err := outboxRepo.FetchUnpublished(10)
+	require.NoError(t, err)
+	require.Len(t, events, 1, "a nota duplicada não pode gerar evento")
+	assert.Equal(t, "purchase.created", events[0].EventType)
+
+	var published purchasingv1.PurchaseCreated
+	require.NoError(t, proto.Unmarshal(events[0].Payload, &published))
+	assert.Equal(t, events[0].ID, published.EventId)
+	assert.Equal(t, result.Purchase.ID, published.PurchaseId)
+	assert.Equal(t, "2026-09-28", published.ReceivedAt)
+	require.Len(t, published.Items, 1)
+	assert.Equal(t, result.Items[0].Item.ID, published.Items[0].PurchaseItemId)
+	assert.Equal(t, productID, published.Items[0].ProductId)
+	assert.Equal(t, "11/2026", published.Items[0].Harvest)
+	assert.Equal(t, "300", published.Items[0].QuantityKg)
+
+	require.NoError(t, outboxRepo.MarkPublished(events[0].ID))
+	events, err = outboxRepo.FetchUnpublished(10)
+	require.NoError(t, err)
+	assert.Empty(t, events)
+
 	catalogClient.AssertExpectations(t)
 	inventoryClient.AssertExpectations(t)
 }
 
 func TestCreatePurchase_SupplierNotFound(t *testing.T) {
-	svc, catalogClient, _ := setupTestService(t)
+	svc, catalogClient, _, _ := setupTestService(t)
 	ctx := context.Background()
 
 	catalogClient.On("GetSupplier", mock.Anything, mock.Anything).Return(nil, status.Error(codes.NotFound, "fornecedor não encontrado"))
@@ -154,13 +178,13 @@ func TestValidatePurchaseInput(t *testing.T) {
 		{"número da nota com zeros à esquerda", func(in *CreatePurchaseInput) { in.InvoiceNumber = "000123" }, codes.OK},
 		{"número da nota com letras", func(in *CreatePurchaseInput) { in.InvoiceNumber = "nf-1" }, codes.InvalidArgument},
 		{"número da nota com 10 dígitos", func(in *CreatePurchaseInput) { in.InvoiceNumber = "1234567890" }, codes.InvalidArgument},
-		{"número da nota entre aspas", func(in *CreatePurchaseInput) { in.InvoiceNumber = `" "` }, codes.InvalidArgument},		
+		{"número da nota entre aspas", func(in *CreatePurchaseInput) { in.InvoiceNumber = `" "` }, codes.InvalidArgument},
 		{"valor zero", func(in *CreatePurchaseInput) { in.InvoiceValue = decimal.Zero }, codes.InvalidArgument},
 		{"sem itens", func(in *CreatePurchaseInput) { in.Items = nil }, codes.InvalidArgument},
 		{"item sem safra", func(in *CreatePurchaseInput) { in.Items[0].Safra = "" }, codes.InvalidArgument},
 		{"safra com ano de 2 dígitos", func(in *CreatePurchaseInput) { in.Items[0].Safra = "11/26" }, codes.InvalidArgument},
 		{"safra sem zero no mês", func(in *CreatePurchaseInput) { in.Items[0].Safra = "1/2026" }, codes.InvalidArgument},
-		{"safra com mês 13", func(in *CreatePurchaseInput) { in.Items[0].Safra = "13/2026" }, codes.InvalidArgument},		
+		{"safra com mês 13", func(in *CreatePurchaseInput) { in.Items[0].Safra = "13/2026" }, codes.InvalidArgument},
 		{"item com quantidade negativa", func(in *CreatePurchaseInput) { in.Items[0].Quantity = decimal.NewFromInt(-1) }, codes.InvalidArgument},
 	}
 

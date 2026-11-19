@@ -8,18 +8,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"gorm.io/gorm"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"gorm.io/gorm"
 
-	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 	"mtv-erp/purchasing-service/internal/db"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
 	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
+	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 )
 
 var (
@@ -119,7 +119,7 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 	}
 
 	event, err := buildPurchaseCreatedEvent(purchase, items, kgByItem) // NOVO
-	if err != nil { // NOVO
+	if err != nil {                                                    // NOVO
 		return nil, status.Errorf(codes.Internal, "falha ao montar o evento da compra: %v", err) // NOVO
 	} // NOVO
 
@@ -229,4 +229,3 @@ func buildPurchaseCreatedEvent(purchase *db.Purchase, items []db.PurchaseItem, k
 		Payload:   payload,
 	}, nil
 }
-
