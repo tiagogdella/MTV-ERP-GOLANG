@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 type Config struct {
@@ -12,6 +13,7 @@ type Config struct {
 	GRPCPort             string
 	CatalogServiceAddr   string
 	InventoryServiceAddr string
+	RabbitMQURL          string
 }
 
 func Load() (Config, error) {
@@ -22,6 +24,7 @@ func Load() (Config, error) {
 		GRPCPort:             getEnv("GRPC_PORT", "9090"),
 		CatalogServiceAddr:   getEnv("CATALOG_SERVICE_ADDR", ""),
 		InventoryServiceAddr: getEnv("INVENTORY_SERVICE_ADDR", ""),
+		RabbitMQURL:          getEnv("RABBITMQ_URL", ""),
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -46,6 +49,10 @@ func (c Config) validate() error {
 
 	if c.InventoryServiceAddr == "" {
 		return fmt.Errorf("INVENTORY_SERVICE_ADDR não pode ser vazio")
+	}
+
+	if strings.TrimSpace(c.RabbitMQURL) == "" {
+		return fmt.Errorf("RABBITMQ_URL não pode ser vazio")
 	}
 
 	return nil

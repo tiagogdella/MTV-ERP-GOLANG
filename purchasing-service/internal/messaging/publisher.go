@@ -12,7 +12,11 @@ import (
 
 const ContentTypeProtobuf = "application/x-protobuf"
 
-const dialTimeout = 5 * time.Second
+const (
+	PurchasingExchange = "purchasing.events"
+	dialTimeout        = 5 * time.Second
+	closeTimeout       = 2 * time.Second
+)
 
 var (
 	ErrUnroutable      = errors.New("evento não roteado para nenhuma fila")
@@ -34,14 +38,33 @@ type Publisher struct {
 
 func NewPublisher(url, exchange string) (*Publisher, error) {
 	p := &Publisher{url: url, exchange: exchange}
-	if err := p.connect(); err != nil {
+	if err := p.connect(context.Background()); err != nil {
 		return nil, err
 	}
 	return p, nil
 }
 
-func (p *Publisher) connect() error {
-	conn, err := amqp.DialConfig(p.url, amqp.Config{Dial: amqp.DefaultDial(dialTimeout)})
+// NewDeferredPublisher não conecta agora: a conexão é aberta na primeira
+// publicação. Usado quando o broker está fora na subida — lançar compra não
+// depende do RabbitMQ estar no ar (ADR-0007).
+func NewDeferredPublisher(url, exchange string) *Publisher {
+	return &Publisher{url: url, exchange: exchange}
+}
+
+// connect usa o menor prazo entre dialTimeout e o deadline do ctx, para não
+// segurar o mutex além do que quem chamou Publish está disposto a esperar.
+func (p *Publisher) connect(ctx context.Context) error {
+	timeout := dialTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining < timeout {
+			timeout = remaining
+		}
+	}
+	if timeout <= 0 {
+		return fmt.Errorf("falha ao conectar no RabbitMQ: %w", context.DeadlineExceeded)
+	}
+
+	conn, err := amqp.DialConfig(p.url, amqp.Config{Dial: amqp.DefaultDial(timeout)})
 	if err != nil {
 		return fmt.Errorf("falha ao conectar no RabbitMQ: %w", err)
 	}
@@ -80,7 +103,7 @@ func (p *Publisher) Publish(ctx context.Context, eventID, eventType string, payl
 
 	if p.ch == nil || p.ch.IsClosed() {
 		p.closeLocked()
-		if err := p.connect(); err != nil {
+		if err := p.connect(ctx); err != nil {
 			return err
 		}
 	}
@@ -140,7 +163,9 @@ func (p *Publisher) Close() error {
 func (p *Publisher) closeLocked() error {
 	var err error
 	if p.conn != nil && !p.conn.IsClosed() {
-		err = p.conn.Close()
+		// Close() espera o close-ok do broker sem prazo; com broker pendurado
+		// isso travaria o desligamento do serviço.
+		err = p.conn.CloseDeadline(time.Now().Add(closeTimeout))
 	}
 	p.conn = nil
 	p.ch = nil
