@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 type Config struct {
@@ -10,6 +11,7 @@ type Config struct {
 	Environment string
 	DatabaseURL string
 	GRPCPort    string
+	RabbitMQURL string
 }
 
 func Load() (Config, error) {
@@ -18,6 +20,7 @@ func Load() (Config, error) {
 		Environment: getEnv("ENVIRONMENT", "local"),
 		DatabaseURL: getEnv("DATABASE_URL", ""),
 		GRPCPort:    getEnv("GRPC_PORT", "9090"),
+		RabbitMQURL: getEnv("RABBITMQ_URL", ""),
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -34,6 +37,10 @@ func (c Config) validate() error {
 
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("DATABASE_URL não pode ser vazio")
+	}
+
+	if strings.TrimSpace(c.RabbitMQURL) == "" {
+		return fmt.Errorf("RABBITMQ_URL não pode ser vazio")
 	}
 
 	return nil

@@ -29,6 +29,9 @@ var (
 
 const purchaseCreatedEventType = "purchase.created"
 
+// Limite da coluna quantity_kg NUMERIC(12,4) dos lotes no inventory.
+var maxQuantityKg = decimal.RequireFromString("99999999.9999")
+
 type PurchaseService struct {
 	purchaseRepo    *db.PurchaseRepository
 	catalogClient   catalogv1.CatalogServiceClient
@@ -106,6 +109,16 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 		kg, err := decimal.NewFromString(convResp.Kg)
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "%skg convertido inválido: %v", prefix, err)
+		}
+		// O estoque guarda kg em NUMERIC(12,4). Quantidade × fator pode ter até 8
+		// casas: arredonda aqui, explicitamente (0,1 g), em vez de deixar o banco
+		// do inventory arredondar ou recusar o evento depois da compra gravada.
+		kg = kg.Round(4)
+		if !kg.IsPositive() {
+			return nil, status.Errorf(codes.InvalidArgument, "%squantidade convertida dá menos de 0,0001 kg", prefix)
+		}
+		if kg.GreaterThan(maxQuantityKg) {
+			return nil, status.Errorf(codes.InvalidArgument, "%squantidade convertida (%s kg) passa do limite de %s kg por item", prefix, kg.String(), maxQuantityKg.String())
 		}
 
 		items = append(items, db.PurchaseItem{

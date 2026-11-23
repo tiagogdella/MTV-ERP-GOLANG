@@ -143,3 +143,27 @@ func TestInventory_InvalidInput(t *testing.T) {
 	assert.Equal(t, "0", resp.TotalKg)
 	assert.Empty(t, resp.Lots)
 }
+func TestCreateLot_SamePurchaseItemReturnsExistingLot(t *testing.T) {
+	server := setupTestServer(t)
+	ctx := context.Background()
+
+	req := &inventoryv1.CreateLotRequest{
+		ProductId:      uuid.NewString(),
+		PurchaseItemId: uuid.NewString(),
+		Safra:          "11/2026",
+		QuantityKg:     "300",
+		ReceivedAt:     "2026-11-03",
+	}
+
+	first, err := server.CreateLot(ctx, req)
+	require.NoError(t, err)
+	second, err := server.CreateLot(ctx, req)
+	require.NoError(t, err)
+
+	assert.Equal(t, first.Lot.Id, second.Lot.Id, "o mesmo item de compra não ganha dois lotes")
+
+	stock, err := server.GetStockByProduct(ctx, &inventoryv1.GetStockByProductRequest{ProductId: req.ProductId})
+	require.NoError(t, err)
+	require.Len(t, stock.Lots, 1)
+	assert.Equal(t, "300", stock.TotalKg, "a entrada não é duplicada")
+}

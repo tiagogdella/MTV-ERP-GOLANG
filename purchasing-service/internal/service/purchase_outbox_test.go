@@ -182,3 +182,45 @@ func TestCreatePurchase_CreateLotFailsKeepsPurchaseAndEvent(t *testing.T) {
 	_, err = svc.CreatePurchase(context.Background(), input)
 	assert.Equal(t, codes.AlreadyExists, status.Code(err))
 }
+
+func TestCreatePurchase_KgIsRoundedAndLimited(t *testing.T) {
+	cases := []struct {
+		name     string
+		kg       string
+		wantKg   string
+		wantCode codes.Code
+	}{
+		{"8 casas arredonda para 4", "77.77777777", "77.7778", codes.OK},
+		{"abaixo de 0,0001 kg", "0.00004", "", codes.InvalidArgument},
+		{"acima do limite do estoque", "100000000", "", codes.InvalidArgument},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, catalogClient, inventoryClient, outboxRepo := setupTestService(t)
+			catalogClient.On("GetSupplier", mock.Anything, mock.Anything).Return(&catalogv1.GetSupplierResponse{Supplier: &catalogv1.Supplier{Id: uuid.NewString(), Active: true}}, nil)
+			catalogClient.On("GetProduct", mock.Anything, mock.Anything).Return(&catalogv1.GetProductResponse{Product: &catalogv1.Product{Id: uuid.NewString(), Active: true}}, nil)
+			catalogClient.On("ConvertToKg", mock.Anything, mock.Anything).Return(&catalogv1.ConvertToKgResponse{Kg: tc.kg}, nil)
+			inventoryClient.On("CreateLot", mock.Anything, mock.Anything).Return(&inventoryv1.CreateLotResponse{Lot: &inventoryv1.Lot{Id: uuid.NewString()}}, nil)
+
+			_, err := svc.CreatePurchase(context.Background(), CreatePurchaseInput{
+				SupplierID:    uuid.NewString(),
+				InvoiceNumber: "77",
+				InvoiceDate:   time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC),
+				InvoiceValue:  decimal.NewFromInt(10),
+				Items:         []CreatePurchaseItemInput{{ProductID: uuid.NewString(), UnitID: uuid.NewString(), Safra: "11/2026", Quantity: decimal.NewFromInt(1)}},
+			})
+
+			assert.Equal(t, tc.wantCode, status.Code(err))
+			events, fetchErr := outboxRepo.FetchUnpublished(10)
+			require.NoError(t, fetchErr)
+			if tc.wantCode != codes.OK {
+				assert.Empty(t, events, "compra recusada não gera evento")
+				return
+			}
+			require.Len(t, events, 1)
+			var published purchasingv1.PurchaseCreated
+			require.NoError(t, proto.Unmarshal(events[0].Payload, &published))
+			assert.Equal(t, tc.wantKg, published.Items[0].QuantityKg)
+		})
+	}
+}

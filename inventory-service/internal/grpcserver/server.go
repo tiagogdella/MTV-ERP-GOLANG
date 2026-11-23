@@ -41,8 +41,8 @@ func (s *Server) CreateLot(ctx context.Context, req *inventoryv1.CreateLotReques
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "quantity_kg %q não é um número válido", req.QuantityKg)
 	}
-	if !quantity.IsPositive() {
-		return nil, status.Error(codes.InvalidArgument, "quantity_kg deve ser maior que zero")
+	if err := db.ValidateQuantityKg(quantity); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "quantity_kg: %v", err)
 	}
 
 	receivedAt, err := time.Parse("2006-01-02", req.ReceivedAt)
@@ -58,7 +58,9 @@ func (s *Server) CreateLot(ctx context.Context, req *inventoryv1.CreateLotReques
 		ReceivedAt:     receivedAt,
 	}
 
-	if err := s.lotRepo.CreateWithEntry(lot, "compra"); err != nil {
+	// Idempotente: se o item de compra já tem lote (ex.: criado pelo evento
+	// PurchaseCreated), devolve o lote existente em vez de duplicar.
+	if _, err := s.lotRepo.CreateWithEntry(lot, "compra"); err != nil {
 		return nil, status.Errorf(codes.Internal, "erro ao criar lote: %v", err)
 	}
 
