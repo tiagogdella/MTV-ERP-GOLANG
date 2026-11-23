@@ -117,3 +117,29 @@ Build estático (SPA) servido por nginx não-root, imagem `ghcr.io/tiagogdella/f
 O `nip.io` é um DNS público que resolve `<qualquer-coisa>.<IP>.nip.io` pro próprio IP do nome — funciona em qualquer máquina da rede da empresa sem editar `/etc/hosts`, mas precisa de internet pra resolver o nome. Diferente do `port-forward` (túnel até **um pod**), o Ingress aponta pro **Service**, então continua funcionando depois de `rollout restart`. O `port-forward` continua útil pros serviços internos sem Ingress (bancos, auth/catalog via `grpcurl`).
 
 Sem HTTPS ainda (só porta 80) — o token JWT trafega em texto aberto na rede local. Aceitável no MVP dentro da rede da empresa; HTTPS no Ingress é item da Fase 7 (revisão de segurança).
+
+## Migration em banco de produção
+
+Os bancos (`<servico>-db`) não têm acesso de fora — a migration roda **da máquina de dev, por port-forward**, com o `migrate` CLI. O DSN é montado a partir do Secret do serviço, trocando só o host, sem a senha aparecer na tela:
+
+```bash
+kubectl port-forward -n mtv-erp svc/<servico>-db 15432:5432
+```
+(deixa rodando em outro terminal; na raiz do repo:)
+```bash
+DBURL=$(kubectl get secret <servico>-secret -n mtv-erp -o jsonpath='{.data.DATABASE_URL}' | base64 -d | sed 's/@<servico>-db:5432/@localhost:15432/')
+migrate -path <servico>/migrations -database "$DBURL" up
+unset DBURL
+```
+
+- Conferir a versão antes/depois: `migrate ... version`, ou `kubectl exec -n mtv-erp <servico>-db-0 -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT version, dirty FROM schema_migrations;"'` (usa as variáveis de dentro do pod, sem senha).
+- **Migration antes da imagem**: a imagem nova pode depender da tabela/constraint nova; a antiga convive com o schema novo.
+- Migration que falha fica `dirty` — corrigir o dado e `migrate ... force <versão anterior>` antes de tentar de novo.
+
+## Mensageria (RabbitMQ)
+
+RabbitMQ roda como StatefulSet (`deploy/rabbitmq/`), Service `rabbitmq:5672`. Credenciais no Secret `rabbitmq-credentials`. Os serviços recebem `RABBITMQ_URL` no próprio Secret — procedimento (com URL-encoding da senha) no comentário de `deploy/<servico>/secret.yaml`.
+
+- **Ordem de deploy de um fluxo novo de eventos: consumidor antes do publicador** — quem consome declara a fila; sem fila ligada, o relay do purchasing recebe "não roteado" e deixa o evento pendente na outbox (não perde, mas atrasa).
+- Ver filas: `kubectl exec -n mtv-erp rabbitmq-0 -- rabbitmqctl list_queues name type messages consumers`
+- Fila de mensagens mortas: `inventory.purchase-created.dlq`. Mensagem lá = evento inválido ou que falhou 150 vezes; investigar pelo log do inventory e reprocessar movendo de volta pela management UI (`kubectl port-forward -n mtv-erp svc/rabbitmq 15672:15672` → `http://localhost:15672`).

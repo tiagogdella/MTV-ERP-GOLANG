@@ -1,0 +1,180 @@
+# Ambiente LOCAL completo do MTV-ERP para demo/apresentação (não é o deploy de produção — esse é o k3s em deploy/).
+#
+#   docker compose up -d --build      sobe tudo (1ª vez demora: build das imagens)
+#   http://localhost:3000             sistema (admin@mtv.com.br / admin123)
+#   http://localhost:8080/swagger/index.html   Swagger do gateway
+#   http://localhost:15672            RabbitMQ (mtv / mtv)
+#   http://localhost:16686            Jaeger (traces)
+#   docker compose down               para (mantém os dados)   |   down -v  apaga os dados
+#
+# Senhas aqui são só de ambiente local descartável — nada disso existe em produção.
+
+x-go-service: &go-service
+  restart: unless-stopped
+  environment: &go-env
+    ENVIRONMENT: local
+    PORT: "8080"
+    GRPC_PORT: "9090"
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+
+x-postgres: &postgres
+  image: postgres:16
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+x-migrate: &migrate
+  image: migrate/migrate:v4.18.3
+  restart: "no"
+
+services:
+  # ---------- infraestrutura ----------
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: mtv
+      RABBITMQ_DEFAULT_PASS: mtv
+    ports: ["15672:15672"]
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686"]
+
+  # ---------- bancos (um por serviço — ADR-0002) ----------
+  auth-db:
+    <<: *postgres
+    environment: { POSTGRES_USER: auth, POSTGRES_PASSWORD: auth, POSTGRES_DB: auth }
+    volumes: [auth-data:/var/lib/postgresql/data]
+  catalog-db:
+    <<: *postgres
+    environment: { POSTGRES_USER: catalog, POSTGRES_PASSWORD: catalog, POSTGRES_DB: catalog }
+    volumes: [catalog-data:/var/lib/postgresql/data]
+  inventory-db:
+    <<: *postgres
+    environment: { POSTGRES_USER: inventory, POSTGRES_PASSWORD: inventory, POSTGRES_DB: inventory }
+    volumes: [inventory-data:/var/lib/postgresql/data]
+  purchasing-db:
+    <<: *postgres
+    environment: { POSTGRES_USER: purchasing, POSTGRES_PASSWORD: purchasing, POSTGRES_DB: purchasing }
+    volumes: [purchasing-data:/var/lib/postgresql/data]
+
+  # ---------- migrations (rodam uma vez e saem) ----------
+  auth-migrate:
+    <<: *migrate
+    volumes: [./auth-service/migrations:/migrations:ro]
+    command: ["-path=/migrations", "-database=postgres://auth:auth@auth-db:5432/auth?sslmode=disable", "up"]
+    depends_on: { auth-db: { condition: service_healthy } }
+  catalog-migrate:
+    <<: *migrate
+    volumes: [./catalog-service/migrations:/migrations:ro]
+    command: ["-path=/migrations", "-database=postgres://catalog:catalog@catalog-db:5432/catalog?sslmode=disable", "up"]
+    depends_on: { catalog-db: { condition: service_healthy } }
+  inventory-migrate:
+    <<: *migrate
+    volumes: [./inventory-service/migrations:/migrations:ro]
+    command: ["-path=/migrations", "-database=postgres://inventory:inventory@inventory-db:5432/inventory?sslmode=disable", "up"]
+    depends_on: { inventory-db: { condition: service_healthy } }
+  purchasing-migrate:
+    <<: *migrate
+    volumes: [./purchasing-service/migrations:/migrations:ro]
+    command: ["-path=/migrations", "-database=postgres://purchasing:purchasing@purchasing-db:5432/purchasing?sslmode=disable", "up"]
+    depends_on: { purchasing-db: { condition: service_healthy } }
+
+  # ---------- dados de demo (usuário admin e fornecedores) ----------
+  seed:
+    image: postgres:16
+    restart: "no"
+    volumes: [./deploy/local:/seed:ro]
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        psql postgres://auth:auth@auth-db:5432/auth -v ON_ERROR_STOP=1 -f /seed/seed-auth.sql &&
+        psql postgres://catalog:catalog@catalog-db:5432/catalog -v ON_ERROR_STOP=1 -f /seed/seed-catalog.sql
+    depends_on:
+      auth-migrate: { condition: service_completed_successfully }
+      catalog-migrate: { condition: service_completed_successfully }
+
+  # ---------- serviços ----------
+  auth-service:
+    <<: *go-service
+    build: ./auth-service
+    environment:
+      <<: *go-env
+      DATABASE_URL: postgres://auth:auth@auth-db:5432/auth?sslmode=disable
+      JWT_SECRET: segredo-local-so-para-demo
+    depends_on: { auth-migrate: { condition: service_completed_successfully } }
+
+  catalog-service:
+    <<: *go-service
+    build: ./catalog-service
+    environment:
+      <<: *go-env
+      DATABASE_URL: postgres://catalog:catalog@catalog-db:5432/catalog?sslmode=disable
+    depends_on: { catalog-migrate: { condition: service_completed_successfully } }
+
+  inventory-service:
+    <<: *go-service
+    build: ./inventory-service
+    environment:
+      <<: *go-env
+      DATABASE_URL: postgres://inventory:inventory@inventory-db:5432/inventory?sslmode=disable
+      RABBITMQ_URL: amqp://mtv:mtv@rabbitmq:5672/
+    depends_on:
+      inventory-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  purchasing-service:
+    <<: *go-service
+    build: ./purchasing-service
+    environment:
+      <<: *go-env
+      DATABASE_URL: postgres://purchasing:purchasing@purchasing-db:5432/purchasing?sslmode=disable
+      CATALOG_SERVICE_ADDR: catalog-service:9090
+      INVENTORY_SERVICE_ADDR: inventory-service:9090
+      RABBITMQ_URL: amqp://mtv:mtv@rabbitmq:5672/
+    depends_on:
+      purchasing-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+      inventory-service: { condition: service_started } # consumidor declara a fila antes do relay publicar
+
+  api-gateway:
+    <<: *go-service
+    build: ./api-gateway
+    environment:
+      <<: *go-env
+      AUTH_SERVICE_ADDR: auth-service:9090
+      CATALOG_SERVICE_ADDR: catalog-service:9090
+      PURCHASING_SERVICE_ADDR: purchasing-service:9090
+      INVENTORY_SERVICE_ADDR: inventory-service:9090
+      CORS_ALLOWED_ORIGINS: http://localhost:3000
+    ports: ["8080:8080"]
+    depends_on: [auth-service, catalog-service, inventory-service, purchasing-service]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NUXT_PUBLIC_API_BASE: http://localhost:8080/api/v1
+    restart: unless-stopped
+    ports: ["3000:8080"]
+    depends_on: [api-gateway]
+
+volumes:
+  rabbitmq-data:
+  auth-data:
+  catalog-data:
+  inventory-data:
+  purchasing-data:

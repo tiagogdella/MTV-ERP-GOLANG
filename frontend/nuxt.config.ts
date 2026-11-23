@@ -8,7 +8,9 @@ export default defineNuxtConfig({
   ssr: false,
   runtimeConfig: {
     public: {
-      apiBase: 'http://api.192.168.1.44.nip.io/api/v1',
+      // Gravado no build (SPA estática). Produção usa o default; o compose local
+      // passa NUXT_PUBLIC_API_BASE=http://localhost:8080/api/v1.
+      apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://api.192.168.1.44.nip.io/api/v1',
     },
   },
   css: ['~/assets/css/main.css'],

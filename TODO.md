@@ -382,6 +382,8 @@ Convenções:
 - [ ] Desenhar diagramas C4 finais (Context, Container, Component dos 4 serviços de domínio) em Mermaid
 - [ ] Escrever página de domínio explicando lote, unidades de comercialização e conversão pra kg (pública, didática)
 - [ ] Revisar todos os ADRs (status atualizado: aceito/superado)
+- [x] Ambiente local completo para a apresentação (`docker compose up -d --build` na raiz)
+  *(feito em 2026-11-23 — a apresentação final (semana de 2026-11-30) roda local, porque o cluster fica na rede da empresa. `compose.yaml`: 4 Postgres (um por serviço), RabbitMQ com management (15672), Jaeger (16686, recebe os traces OTLP), migrations como containers de execução única (`migrate/migrate`), `seed` com dados de demo (`deploy/local/`: admin@mtv.com.br e operador@mtv.com.br / admin123, 2 fornecedores — não é migration, não vai pra produção), os 5 serviços Go e o frontend (`NUXT_PUBLIC_API_BASE` passado como build arg; produção mantém o default do nip.io). Testado ponta a ponta: login → compra de 10 sacos de 50 kg → `201` → lote de 500 kg → evento processado pelo consumidor (`lots_already_existing: 1`), F5 em `/stock`, Swagger, CORS, 4 serviços aparecendo no Jaeger.)*
 - [ ] Preparar roteiro de demo (login → cadastro → compra → recebimento → estoque atualizado em tempo real via evento)
 - [ ] Preparar slides/material de apresentação acadêmica (arquitetura, decisões, aprendizados, o que ficou de fora)
 - [ ] Gravar vídeo de backup da demo (caso algo falhe ao vivo no dia da apresentação)
