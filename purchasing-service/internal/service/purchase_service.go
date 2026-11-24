@@ -18,7 +18,6 @@ import (
 
 	"mtv-erp/purchasing-service/internal/db"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
-	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
 	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 )
 
@@ -32,17 +31,17 @@ const purchaseCreatedEventType = "purchase.created"
 // Limite da coluna quantity_kg NUMERIC(12,4) dos lotes no inventory.
 var maxQuantityKg = decimal.RequireFromString("99999999.9999")
 
+// PurchaseService não fala mais com o inventory: o lote é criado de forma
+// assíncrona a partir do evento PurchaseCreated gravado na outbox (ADR-0007).
 type PurchaseService struct {
-	purchaseRepo    *db.PurchaseRepository
-	catalogClient   catalogv1.CatalogServiceClient
-	inventoryClient inventoryv1.InventoryServiceClient
+	purchaseRepo  *db.PurchaseRepository
+	catalogClient catalogv1.CatalogServiceClient
 }
 
-func NewPurchaseService(purchaseRepo *db.PurchaseRepository, catalogClient catalogv1.CatalogServiceClient, inventoryClient inventoryv1.InventoryServiceClient) *PurchaseService {
+func NewPurchaseService(purchaseRepo *db.PurchaseRepository, catalogClient catalogv1.CatalogServiceClient) *PurchaseService {
 	return &PurchaseService{
-		purchaseRepo:    purchaseRepo,
-		catalogClient:   catalogClient,
-		inventoryClient: inventoryClient,
+		purchaseRepo:  purchaseRepo,
+		catalogClient: catalogClient,
 	}
 }
 
@@ -62,8 +61,7 @@ type CreatePurchaseInput struct {
 }
 
 type CreatePurchaseItemResult struct {
-	Item  db.PurchaseItem
-	LotID string
+	Item db.PurchaseItem
 }
 
 type CreatePurchaseResult struct {
@@ -143,27 +141,14 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 		return nil, status.Errorf(codes.Internal, "falha ao salvar compra: %v", err)
 	}
 
+	// A compra é um fato consumado neste ponto (ADR-0008); o lote nasce alguns
+	// instantes depois, quando o inventory consumir o evento (consistência eventual).
 	result := &CreatePurchaseResult{
 		Purchase: *purchase,
 		Items:    make([]CreatePurchaseItemResult, 0, len(items)),
 	}
-
-	for i, item := range items {
-		lotResp, err := s.inventoryClient.CreateLot(ctx, &inventoryv1.CreateLotRequest{
-			ProductId:      item.ProductID,
-			PurchaseItemId: item.ID,
-			Safra:          item.Safra,
-			QuantityKg:     kgByItem[i].String(),
-			ReceivedAt:     input.InvoiceDate.Format("2006-01-02"),
-		})
-		if err != nil {
-			return nil, status.Errorf(codes.Internal, "compra %s gravada, mas falhou ao criar o lote do item %d: %v", purchase.ID, i+1, status.Convert(err).Message())
-		}
-
-		result.Items = append(result.Items, CreatePurchaseItemResult{
-			Item:  item,
-			LotID: lotResp.Lot.Id,
-		})
+	for _, item := range items {
+		result.Items = append(result.Items, CreatePurchaseItemResult{Item: item})
 	}
 
 	return result, nil

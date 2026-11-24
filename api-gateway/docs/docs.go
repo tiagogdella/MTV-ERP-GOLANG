@@ -444,7 +444,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Fornecedor, produto ou unidade inexistente → 422. Nota fiscal repetida pro mesmo fornecedor → 409.",
+                "description": "A resposta não traz lote: cada item vira um lote alguns instantes depois, quando o inventory consome o evento PurchaseCreated (consulte GET /products/{id}/stock). Fornecedor, produto ou unidade inexistente → 422. Nota fiscal repetida pro mesmo fornecedor → 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -454,7 +454,7 @@ const docTemplate = `{
                 "tags": [
                     "purchases"
                 ],
-                "summary": "Lança uma compra (nota fiscal + itens) e cria um lote por item",
+                "summary": "Lança uma compra (nota fiscal + itens); os lotes são criados de forma assíncrona",
                 "parameters": [
                     {
                         "description": "Cabeçalho da nota e lista de itens",
@@ -1149,9 +1149,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
-                    "type": "string"
-                },
-                "lotId": {
                     "type": "string"
                 },
                 "productId": {

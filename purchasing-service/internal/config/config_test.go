@@ -9,17 +9,16 @@ import (
 
 func validEnv() map[string]string {
 	return map[string]string{
-		"PORT":                   "8080",
-		"DATABASE_URL":           "postgres://u:p@localhost:5432/purchasing?sslmode=disable",
-		"CATALOG_SERVICE_ADDR":   "localhost:9091",
-		"INVENTORY_SERVICE_ADDR": "localhost:9092",
-		"RABBITMQ_URL":           "amqp://guest:guest@localhost:5672/",
+		"PORT":                 "8080",
+		"DATABASE_URL":         "postgres://u:p@localhost:5432/purchasing?sslmode=disable",
+		"CATALOG_SERVICE_ADDR": "localhost:9091",
+		"RABBITMQ_URL":         "amqp://guest:guest@localhost:5672/",
 	}
 }
 
 func setEnv(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, k := range []string{"PORT", "ENVIRONMENT", "DATABASE_URL", "GRPC_PORT", "CATALOG_SERVICE_ADDR", "INVENTORY_SERVICE_ADDR", "RABBITMQ_URL"} {
+	for _, k := range []string{"PORT", "ENVIRONMENT", "DATABASE_URL", "GRPC_PORT", "CATALOG_SERVICE_ADDR", "RABBITMQ_URL"} {
 		t.Setenv(k, env[k])
 	}
 }
@@ -42,7 +41,6 @@ func TestLoad_MissingRequired(t *testing.T) {
 	}{
 		{"sem DATABASE_URL", "DATABASE_URL", "DATABASE_URL"},
 		{"sem CATALOG_SERVICE_ADDR", "CATALOG_SERVICE_ADDR", "CATALOG_SERVICE_ADDR"},
-		{"sem INVENTORY_SERVICE_ADDR", "INVENTORY_SERVICE_ADDR", "INVENTORY_SERVICE_ADDR"},
 		{"sem RABBITMQ_URL", "RABBITMQ_URL", "RABBITMQ_URL"},
 	}
 	for _, tt := range tests {

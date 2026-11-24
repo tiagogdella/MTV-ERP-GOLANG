@@ -57,7 +57,7 @@ const [invoiceValue] = defineField('invoiceValue')
 const onSubmit = handleSubmit(async (values) => {
   try {
     await api('/purchases', { method: 'POST', body: values })
-    toast.add({ severity: 'success', summary: 'Compra lançada', detail: `Nota ${values.invoiceNumber} registrada`, life: 4000 })
+    toast.add({ severity: 'success', summary: 'Compra lançada', detail: `Nota ${values.invoiceNumber} registrada. Os lotes aparecem no estoque em instantes.`, life: 5000 })
     resetForm()
   } catch (e) {
     const err = e as { data?: { error?: string } }

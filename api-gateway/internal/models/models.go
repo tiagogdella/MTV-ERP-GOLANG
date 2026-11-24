@@ -103,7 +103,6 @@ type PurchaseItem struct {
 	UnitID    string `json:"unitId"`
 	Harvest   string `json:"harvest"`
 	Quantity  string `json:"quantity"`
-	LotID     string `json:"lotId"`
 }
 
 type Purchase struct {

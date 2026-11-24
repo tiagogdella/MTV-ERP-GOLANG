@@ -21,11 +21,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"mtv-erp/purchasing-service/internal/db"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
-	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
 	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 )
 
-func setupTestService(t *testing.T) (*PurchaseService, *fakeCatalogClient, *fakeInventoryClient, *db.OutboxRepository) {
+func setupTestService(t *testing.T) (*PurchaseService, *fakeCatalogClient, *db.OutboxRepository) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -56,20 +55,18 @@ func setupTestService(t *testing.T) (*PurchaseService, *fakeCatalogClient, *fake
 	purchaseRepo := db.NewPurchaseRepository(database)
 	outboxRepo := db.NewOutboxRepository(database)
 	catalogClient := &fakeCatalogClient{}
-	inventoryClient := &fakeInventoryClient{}
-	svc := NewPurchaseService(purchaseRepo, catalogClient, inventoryClient)
+	svc := NewPurchaseService(purchaseRepo, catalogClient)
 
-	return svc, catalogClient, inventoryClient, outboxRepo
+	return svc, catalogClient, outboxRepo
 }
 
 func TestCreatePurchase_Success(t *testing.T) {
-	svc, catalogClient, inventoryClient, outboxRepo := setupTestService(t)
+	svc, catalogClient, outboxRepo := setupTestService(t)
 	ctx := context.Background()
 
 	supplierID := uuid.NewString()
 	productID := uuid.NewString()
 	unitID := uuid.NewString()
-	lotID := uuid.NewString()
 
 	catalogClient.On("GetSupplier", mock.Anything, mock.Anything).Return(&catalogv1.GetSupplierResponse{
 		Supplier: &catalogv1.Supplier{Id: supplierID, Name: "Fornecedor Teste", Active: true},
@@ -81,10 +78,6 @@ func TestCreatePurchase_Success(t *testing.T) {
 
 	catalogClient.On("ConvertToKg", mock.Anything, mock.Anything).Return(&catalogv1.ConvertToKgResponse{
 		Kg: "300",
-	}, nil)
-
-	inventoryClient.On("CreateLot", mock.Anything, mock.Anything).Return(&inventoryv1.CreateLotResponse{
-		Lot: &inventoryv1.Lot{Id: lotID, ProductId: productID},
 	}, nil)
 
 	input := CreatePurchaseInput{
@@ -108,7 +101,6 @@ func TestCreatePurchase_Success(t *testing.T) {
 	assert.NotEmpty(t, result.Purchase.ID)
 	assert.Equal(t, "001", result.Purchase.InvoiceNumber)
 	require.Len(t, result.Items, 1)
-	assert.Equal(t, lotID, result.Items[0].LotID)
 	assert.NotEmpty(t, result.Items[0].Item.ID)
 
 	_, err = svc.CreatePurchase(ctx, input)
@@ -136,11 +128,10 @@ func TestCreatePurchase_Success(t *testing.T) {
 	assert.Empty(t, events)
 
 	catalogClient.AssertExpectations(t)
-	inventoryClient.AssertExpectations(t)
 }
 
 func TestCreatePurchase_SupplierNotFound(t *testing.T) {
-	svc, catalogClient, _, _ := setupTestService(t)
+	svc, catalogClient, _ := setupTestService(t)
 	ctx := context.Background()
 
 	catalogClient.On("GetSupplier", mock.Anything, mock.Anything).Return(nil, status.Error(codes.NotFound, "fornecedor não encontrado"))
@@ -200,7 +191,7 @@ func TestValidatePurchaseInput(t *testing.T) {
 func TestCreatePurchase_NonExistentProduct(t *testing.T) {
 	ctx := context.Background()
 	catalogClient := &fakeCatalogClient{}
-	svc := NewPurchaseService(nil, catalogClient, &fakeInventoryClient{})
+	svc := NewPurchaseService(nil, catalogClient)
 
 	catalogClient.On("GetSupplier", mock.Anything, mock.Anything).Return(&catalogv1.GetSupplierResponse{Supplier: &catalogv1.Supplier{Id: "s"}}, nil)
 	catalogClient.On("GetProduct", mock.Anything, mock.Anything).Return(&catalogv1.GetProductResponse{Product: &catalogv1.Product{Id: "p"}}, nil).Once()

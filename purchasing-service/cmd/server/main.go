@@ -29,7 +29,6 @@ import (
 	"mtv-erp/purchasing-service/internal/messaging"
 	"mtv-erp/purchasing-service/internal/observability"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
-	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
 	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 	"mtv-erp/purchasing-service/internal/relay"
 	"mtv-erp/purchasing-service/internal/service"
@@ -80,17 +79,8 @@ func main() {
 	defer catalogConn.Close()
 	catalogClient := catalogv1.NewCatalogServiceClient(catalogConn)
 
-	//Abrindo conexão com inventory
-	inventoryConn, err := grpc.NewClient(cfg.InventoryServiceAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		slog.Error("falha ao conectar com o inventory-service", "error", err)
-		os.Exit(1)
-	}
-	defer inventoryConn.Close()
-	inventoryClient := inventoryv1.NewInventoryServiceClient(inventoryConn)
-
 	purchaseRepo := db.NewPurchaseRepository(database)
-	purchaseService := service.NewPurchaseService(purchaseRepo, catalogClient, inventoryClient)
+	purchaseService := service.NewPurchaseService(purchaseRepo, catalogClient)
 
 	// RabbitMQ fora na subida não impede o serviço de subir: compras continuam
 	// sendo gravadas na outbox e o relay publica quando o broker voltar.

@@ -96,7 +96,6 @@ type PurchaseItem struct {
 	UnitId        string                 `protobuf:"bytes,3,opt,name=unit_id,json=unitId,proto3" json:"unit_id,omitempty"`
 	Safra         string                 `protobuf:"bytes,4,opt,name=safra,proto3" json:"safra,omitempty"`
 	Quantity      string                 `protobuf:"bytes,5,opt,name=quantity,proto3" json:"quantity,omitempty"`
-	LotId         string                 `protobuf:"bytes,6,opt,name=lot_id,json=lotId,proto3" json:"lot_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -162,13 +161,6 @@ func (x *PurchaseItem) GetSafra() string {
 func (x *PurchaseItem) GetQuantity() string {
 	if x != nil {
 		return x.Quantity
-	}
-	return ""
-}
-
-func (x *PurchaseItem) GetLotId() string {
-	if x != nil {
-		return x.LotId
 	}
 	return ""
 }
@@ -387,15 +379,14 @@ const file_purchasing_v1_purchasing_proto_rawDesc = "" +
 	"product_id\x18\x01 \x01(\tR\tproductId\x12\x17\n" +
 	"\aunit_id\x18\x02 \x01(\tR\x06unitId\x12\x14\n" +
 	"\x05safra\x18\x03 \x01(\tR\x05safra\x12\x1a\n" +
-	"\bquantity\x18\x04 \x01(\tR\bquantity\"\x9f\x01\n" +
+	"\bquantity\x18\x04 \x01(\tR\bquantity\"\x96\x01\n" +
 	"\fPurchaseItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"product_id\x18\x02 \x01(\tR\tproductId\x12\x17\n" +
 	"\aunit_id\x18\x03 \x01(\tR\x06unitId\x12\x14\n" +
 	"\x05safra\x18\x04 \x01(\tR\x05safra\x12\x1a\n" +
-	"\bquantity\x18\x05 \x01(\tR\bquantity\x12\x15\n" +
-	"\x06lot_id\x18\x06 \x01(\tR\x05lotId\"\xdd\x01\n" +
+	"\bquantity\x18\x05 \x01(\tR\bquantityJ\x04\b\x06\x10\aR\x06lot_id\"\xdd\x01\n" +
 	"\bPurchase\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vsupplier_id\x18\x02 \x01(\tR\n" +

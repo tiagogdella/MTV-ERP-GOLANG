@@ -1,7 +1,7 @@
 # ADR-0007: Lançamento de compra via evento assíncrono (RabbitMQ + Transactional Outbox)
 
 ## Status
-Proposto (2026-11-19) — em implementação na Fase 6 do `TODO.md`. Vira "Aceito" quando o teste de falha (inventory fora do ar) passar.
+Aceito (2026-11-24) — proposto em 2026-11-19; aceito depois do teste de falha: com o inventory-service parado, `POST /purchases` respondeu `201`, o evento ficou esperando na fila (1 mensagem, 0 consumidores) e, ao religar o inventory, o lote foi criado sozinho, sem duplicar. O `CreateLot` síncrono foi removido do purchasing na mesma data.
 
 ## Contexto
 Hoje o `CreatePurchase` do purchasing-service grava a compra no banco dele e **depois** chama `inventory.CreateLot` por gRPC, item a item. São dois bancos (ADR-0002), então não há transação entre eles:

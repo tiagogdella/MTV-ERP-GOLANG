@@ -17,7 +17,9 @@ message PurchaseItem {
   string unit_id = 3;
   string safra = 4;
   string quantity = 5;
-  string lot_id = 6;
+  // lot_id saiu em 2026-11-24: o lote é criado depois, pelo evento PurchaseCreated (ADR-0007).
+  reserved 6;
+  reserved "lot_id";
 }
 
 message Purchase {

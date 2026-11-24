@@ -143,7 +143,6 @@ services:
       <<: *go-env
       DATABASE_URL: postgres://purchasing:purchasing@purchasing-db:5432/purchasing?sslmode=disable
       CATALOG_SERVICE_ADDR: catalog-service:9090
-      INVENTORY_SERVICE_ADDR: inventory-service:9090
       RABBITMQ_URL: amqp://mtv:mtv@rabbitmq:5672/
     depends_on:
       purchasing-migrate: { condition: service_completed_successfully }

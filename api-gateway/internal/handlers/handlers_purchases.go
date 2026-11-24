@@ -11,8 +11,8 @@ import (
 )
 
 // HandleCreatePurchase godoc
-// @Summary Lança uma compra (nota fiscal + itens) e cria um lote por item
-// @Description Fornecedor, produto ou unidade inexistente → 422. Nota fiscal repetida pro mesmo fornecedor → 409.
+// @Summary Lança uma compra (nota fiscal + itens); os lotes são criados de forma assíncrona
+// @Description A resposta não traz lote: cada item vira um lote alguns instantes depois, quando o inventory consome o evento PurchaseCreated (consulte GET /products/{id}/stock). Fornecedor, produto ou unidade inexistente → 422. Nota fiscal repetida pro mesmo fornecedor → 409.
 // @Tags purchases
 // @Accept json
 // @Produce json
@@ -73,7 +73,6 @@ func toPurchaseDTO(p *purchasingv1.Purchase) models.Purchase {
 			UnitID:    item.UnitId,
 			Harvest:   item.Safra,
 			Quantity:  item.Quantity,
-			LotID:     item.LotId,
 		})
 	}
 

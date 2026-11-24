@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"google.golang.org/grpc"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
-	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
 )
 
 type fakeCatalogClient struct {
@@ -36,17 +35,4 @@ func (f *fakeCatalogClient) ConvertToKg(ctx context.Context, in *catalogv1.Conve
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*catalogv1.ConvertToKgResponse), args.Error(1)
-}
-
-type fakeInventoryClient struct {
-	inventoryv1.InventoryServiceClient
-	mock.Mock
-}
-
-func (f *fakeInventoryClient) CreateLot(ctx context.Context, in *inventoryv1.CreateLotRequest, opts ...grpc.CallOption) (*inventoryv1.CreateLotResponse, error) {
-	args := f.Called(ctx, in)
-	if args.Get(0) == nil {
-		return nil, args.Error(1)
-	}
-	return args.Get(0).(*inventoryv1.CreateLotResponse), args.Error(1)
 }

@@ -21,7 +21,6 @@ import (
 
 	"mtv-erp/purchasing-service/internal/db"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
-	inventoryv1 "mtv-erp/purchasing-service/internal/pb/inventory/v1"
 	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 )
 
@@ -96,12 +95,10 @@ func readOnlyEvent(t *testing.T, database *gorm.DB) *purchasingv1.PurchaseCreate
 func TestCreatePurchase_MultipleItemsEvent(t *testing.T) {
 	database := setupOutboxTestDB(t)
 	catalogClient := &fakeCatalogClient{}
-	inventoryClient := &fakeInventoryClient{}
-	svc := NewPurchaseService(db.NewPurchaseRepository(database), catalogClient, inventoryClient)
+	svc := NewPurchaseService(db.NewPurchaseRepository(database), catalogClient)
 
 	input, kgByUnit := multiItemInput()
 	mockCatalogOK(catalogClient, kgByUnit)
-	inventoryClient.On("CreateLot", mock.Anything, mock.Anything).Return(&inventoryv1.CreateLotResponse{Lot: &inventoryv1.Lot{Id: uuid.NewString()}}, nil)
 
 	result, err := svc.CreatePurchase(context.Background(), input)
 	require.NoError(t, err)
@@ -135,8 +132,7 @@ func TestCreatePurchase_MultipleItemsEvent(t *testing.T) {
 func TestCreatePurchase_ItemSaveFailsRollsBack(t *testing.T) {
 	database := setupOutboxTestDB(t)
 	catalogClient := &fakeCatalogClient{}
-	inventoryClient := &fakeInventoryClient{}
-	svc := NewPurchaseService(db.NewPurchaseRepository(database), catalogClient, inventoryClient)
+	svc := NewPurchaseService(db.NewPurchaseRepository(database), catalogClient)
 
 	input, kgByUnit := multiItemInput()
 	input.Items[2].ProductID = "nao-e-uuid" // o catálogo (fake) aceita, o banco não
@@ -153,34 +149,6 @@ func TestCreatePurchase_ItemSaveFailsRollsBack(t *testing.T) {
 	assert.Zero(t, purchases)
 	assert.Zero(t, items)
 	assert.Zero(t, events, "evento não pode sobrar sem compra")
-	inventoryClient.AssertNotCalled(t, "CreateLot", mock.Anything, mock.Anything)
-}
-
-// Por desenho (ADR-0007) a compra e o evento já estão commitados quando o CreateLot roda;
-// falha no inventory não desfaz nada. Este teste documenta isso e mostra a sobreposição
-// de lotes que vai acontecer quando o consumidor entrar com o CreateLot síncrono ainda ativo.
-func TestCreatePurchase_CreateLotFailsKeepsPurchaseAndEvent(t *testing.T) {
-	database := setupOutboxTestDB(t)
-	catalogClient := &fakeCatalogClient{}
-	inventoryClient := &fakeInventoryClient{}
-	svc := NewPurchaseService(db.NewPurchaseRepository(database), catalogClient, inventoryClient)
-
-	input, kgByUnit := multiItemInput()
-	mockCatalogOK(catalogClient, kgByUnit)
-	inventoryClient.On("CreateLot", mock.Anything, mock.Anything).Return(&inventoryv1.CreateLotResponse{Lot: &inventoryv1.Lot{Id: uuid.NewString()}}, nil).Once()
-	inventoryClient.On("CreateLot", mock.Anything, mock.Anything).Return(nil, status.Error(codes.Unavailable, "inventory fora do ar")).Once()
-
-	_, err := svc.CreatePurchase(context.Background(), input)
-	require.Error(t, err)
-	assert.Equal(t, codes.Internal, status.Code(err))
-
-	ev := readOnlyEvent(t, database)
-	assert.Len(t, ev.Items, 3, "o evento leva todos os itens, inclusive o que já ganhou lote síncrono")
-	inventoryClient.AssertNumberOfCalls(t, "CreateLot", 2)
-
-	// Reenviar a mesma nota agora dá AlreadyExists: o usuário não tem como "tentar de novo".
-	_, err = svc.CreatePurchase(context.Background(), input)
-	assert.Equal(t, codes.AlreadyExists, status.Code(err))
 }
 
 func TestCreatePurchase_KgIsRoundedAndLimited(t *testing.T) {
@@ -196,11 +164,10 @@ func TestCreatePurchase_KgIsRoundedAndLimited(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, catalogClient, inventoryClient, outboxRepo := setupTestService(t)
+			svc, catalogClient, outboxRepo := setupTestService(t)
 			catalogClient.On("GetSupplier", mock.Anything, mock.Anything).Return(&catalogv1.GetSupplierResponse{Supplier: &catalogv1.Supplier{Id: uuid.NewString(), Active: true}}, nil)
 			catalogClient.On("GetProduct", mock.Anything, mock.Anything).Return(&catalogv1.GetProductResponse{Product: &catalogv1.Product{Id: uuid.NewString(), Active: true}}, nil)
 			catalogClient.On("ConvertToKg", mock.Anything, mock.Anything).Return(&catalogv1.ConvertToKgResponse{Kg: tc.kg}, nil)
-			inventoryClient.On("CreateLot", mock.Anything, mock.Anything).Return(&inventoryv1.CreateLotResponse{Lot: &inventoryv1.Lot{Id: uuid.NewString()}}, nil)
 
 			_, err := svc.CreatePurchase(context.Background(), CreatePurchaseInput{
 				SupplierID:    uuid.NewString(),

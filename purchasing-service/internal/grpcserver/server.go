@@ -65,7 +65,6 @@ func (s *Server) CreatePurchase(ctx context.Context, req *purchasingv1.CreatePur
 			UnitId:    item.Item.UnitID,
 			Safra:     item.Item.Safra,
 			Quantity:  item.Item.Quantity.String(),
-			LotId:     item.LotID,
 		})
 	}
 
