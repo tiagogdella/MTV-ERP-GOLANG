@@ -3,6 +3,7 @@ package grpcserver
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -11,16 +12,35 @@ import (
 	"mtv-erp/auth-service/internal/auth"
 	authpb "mtv-erp/auth-service/internal/authpb/auth/v1"
 	"mtv-erp/auth-service/internal/db"
+	"mtv-erp/auth-service/internal/servicetoken"
 )
 
 type Server struct {
 	authpb.UnimplementedAuthServiceServer
-	repo       *db.UserRepository
-	jwtSecret  string
+	repo      *db.UserRepository
+	jwtSecret string
+	issuer    *servicetoken.Issuer
 }
 
-func NewServer(repo *db.UserRepository, jwtSecret string) *Server{
-	return &Server{repo: repo, jwtSecret: jwtSecret}
+func NewServer(repo *db.UserRepository, jwtSecret string, issuer *servicetoken.Issuer) *Server {
+	return &Server{repo: repo, jwtSecret: jwtSecret, issuer: issuer}
+}
+
+// IssueServiceToken troca client_id/client_secret de um serviço por um token
+// curto com os escopos dele (client credentials, item 9.1).
+func (s *Server) IssueServiceToken(ctx context.Context, req *authpb.IssueServiceTokenRequest) (*authpb.IssueServiceTokenResponse, error) {
+	if s.issuer == nil {
+		return nil, status.Error(codes.Unavailable, "emissão de token de serviço não configurada")
+	}
+	token, ttl, err := s.issuer.Issue(req.ClientId, req.ClientSecret)
+	if err != nil {
+		if errors.Is(err, servicetoken.ErrInvalidClient) {
+			slog.WarnContext(ctx, "credenciais de serviço recusadas", "client_id", req.ClientId)
+			return nil, status.Error(codes.Unauthenticated, "credenciais de serviço inválidas")
+		}
+		return nil, status.Errorf(codes.Internal, "falha ao emitir token de serviço: %v", err)
+	}
+	return &authpb.IssueServiceTokenResponse{AccessToken: token, ExpiresInSeconds: int64(ttl.Seconds())}, nil
 }
 
 func (s *Server) CreateUser(ctx context.Context, req *authpb.CreateUserRequest) (*authpb.CreateUserResponse, error) {
@@ -80,8 +100,8 @@ func (s *Server) ValidateToken(ctx context.Context, req *authpb.ValidateTokenReq
 	}
 
 	return &authpb.ValidateTokenResponse{
-		Valid: true,
+		Valid:  true,
 		UserId: claims.Subject,
-		Role: claims.Role,
+		Role:   claims.Role,
 	}, nil
 }

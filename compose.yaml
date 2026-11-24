@@ -121,6 +121,9 @@ services:
       <<: *go-env
       DATABASE_URL: postgres://auth:${AUTH_DB_PASSWORD}@auth-db:5432/auth?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env (rode deploy/local/gen-env.sh)}
+      # Item 9.1: só o auth tem a chave PRIVADA e conhece os segredos de cada serviço.
+      SERVICE_TOKEN_PRIVATE_KEY: ${SERVICE_TOKEN_PRIVATE_KEY:?rode deploy/local/gen-env.sh}
+      SERVICE_CLIENTS: api-gateway=${GATEWAY_CLIENT_SECRET:?rode deploy/local/gen-env.sh},purchasing-service=${PURCHASING_CLIENT_SECRET:?rode deploy/local/gen-env.sh}
     depends_on: { auth-migrate: { condition: service_completed_successfully } }
 
   catalog-service:
@@ -129,6 +132,7 @@ services:
     environment:
       <<: *go-env
       DATABASE_URL: postgres://catalog:${CATALOG_DB_PASSWORD}@catalog-db:5432/catalog?sslmode=disable
+      SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:?rode deploy/local/gen-env.sh}
     depends_on: { catalog-migrate: { condition: service_completed_successfully } }
 
   inventory-service:
@@ -138,6 +142,7 @@ services:
       <<: *go-env
       DATABASE_URL: postgres://inventory:${INVENTORY_DB_PASSWORD}@inventory-db:5432/inventory?sslmode=disable
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:?rode deploy/local/gen-env.sh}
     depends_on:
       inventory-migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
@@ -150,6 +155,9 @@ services:
       DATABASE_URL: postgres://purchasing:${PURCHASING_DB_PASSWORD}@purchasing-db:5432/purchasing?sslmode=disable
       CATALOG_SERVICE_ADDR: catalog-service:9090
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:?rode deploy/local/gen-env.sh}
+      AUTH_SERVICE_ADDR: auth-service:9090
+      SERVICE_CLIENT_SECRET: ${PURCHASING_CLIENT_SECRET:?rode deploy/local/gen-env.sh}
     depends_on:
       purchasing-migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
@@ -165,6 +173,7 @@ services:
       PURCHASING_SERVICE_ADDR: purchasing-service:9090
       INVENTORY_SERVICE_ADDR: inventory-service:9090
       CORS_ALLOWED_ORIGINS: http://localhost:3000
+      SERVICE_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:?rode deploy/local/gen-env.sh}
     ports: ["8080:8080"]
     depends_on: [auth-service, catalog-service, inventory-service, purchasing-service]
 

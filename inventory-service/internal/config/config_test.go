@@ -9,11 +9,12 @@ import (
 
 func validConfig() Config {
 	return Config{
-		Port:        "8080",
-		Environment: "local",
-		DatabaseURL: "postgres://usuario@localhost:5432/inventory",
-		GRPCPort:    "9090",
-		RabbitMQURL: "amqp://usuario@localhost:5672/",
+		Port:                  "8080",
+		Environment:           "local",
+		DatabaseURL:           "postgres://usuario@localhost:5432/inventory",
+		GRPCPort:              "9090",
+		RabbitMQURL:           "amqp://usuario@localhost:5672/",
+		ServiceTokenPublicKey: "chave-publica-base64",
 	}
 }
 

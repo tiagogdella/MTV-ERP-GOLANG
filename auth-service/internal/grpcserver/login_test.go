@@ -8,15 +8,15 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
-	"mtv-erp/auth-service/internal/db"
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"mtv-erp/auth-service/internal/auth"
 	authpb "mtv-erp/auth-service/internal/authpb/auth/v1"
+	"mtv-erp/auth-service/internal/db"
 )
 
 func TestLoginIntegration(t *testing.T) {
@@ -52,11 +52,11 @@ func TestLoginIntegration(t *testing.T) {
 		t.Fatalf("failed to run migrations: %v", err)
 	}
 
-	database,err := db.Connect(connStr)
-	if err != nil{
+	database, err := db.Connect(connStr)
+	if err != nil {
 		t.Fatalf("failed to connect gorm: %v", err)
 	}
-	
+
 	repo := db.NewUserRepository(database)
 
 	hash, err := auth.HashPassword("senha123")
@@ -73,7 +73,7 @@ func TestLoginIntegration(t *testing.T) {
 		t.Fatalf("failed to create user: %v", err)
 	}
 
-	server := NewServer(repo, "segredo-de-teste")
+	server := NewServer(repo, "segredo-de-teste", nil)
 
 	resp, err := server.Login(ctx, &authpb.LoginRequest{
 		Email:    "integration@mtv.com.br",
@@ -135,4 +135,3 @@ func TestLoginIntegration(t *testing.T) {
 		t.Errorf("papel inválido: esperado InvalidArgument, veio %v", status.Code(err))
 	}
 }
-

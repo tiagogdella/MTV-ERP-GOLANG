@@ -29,6 +29,7 @@ import (
 	"mtv-erp/inventory-service/internal/messaging"
 	"mtv-erp/inventory-service/internal/observability"
 	inventoryv1 "mtv-erp/inventory-service/internal/pb/inventory/v1"
+	"mtv-erp/inventory-service/internal/servicetoken"
 )
 
 func main() {
@@ -98,12 +99,26 @@ func main() {
 
 	prometheus.MustRegister(srvMetrics)
 
+	servicePublicKey, err := servicetoken.ParsePublicKey(cfg.ServiceTokenPublicKey)
+	if err != nil {
+		slog.Error("SERVICE_TOKEN_PUBLIC_KEY inválida", "error", err)
+		os.Exit(1)
+	}
+	serviceTokenVerifier := servicetoken.NewVerifier(servicePublicKey)
+
 	grpcServer := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(
 			srvMetrics.UnaryServerInterceptor(),
 			interceptors.Recovery(),
 			interceptors.Logging(),
+			// Item 9.1/9.4: só serviço com token válido e o escopo do método entra.
+			servicetoken.UnaryServerInterceptor(serviceTokenVerifier, map[string]string{
+				inventoryv1.InventoryService_CreateLot_FullMethodName:         "inventory:write",
+				inventoryv1.InventoryService_RegisterMovement_FullMethodName:  "inventory:write",
+				inventoryv1.InventoryService_GetStockByProduct_FullMethodName: "inventory:read",
+				inventoryv1.InventoryService_GetLotDetails_FullMethodName:     "inventory:read",
+			}),
 		),
 	)
 

@@ -55,10 +55,10 @@ Na raiz do projeto, com o Docker Desktop aberto e internet (1º build baixa imag
 
 | # | Pede | Estado | Onde / como mostrar |
 |---|---|---|---|
-| 9.1 | Identidade por chamador + token (não chave estática) | ❌ | Decidido: **client credentials**. Cada serviço tem `client_id`/`client_secret`, troca no auth-service por um JWT curto (5 min) assinado com **Ed25519**; quem recebe verifica com a **chave pública**, sem chamar o auth. |
+| 9.1 | Identidade por chamador + token (não chave estática) | ✅ | **Client credentials.** Cada serviço que chama outro (gateway, purchasing) tem `client_id` + `client_secret` próprios e troca no auth (`IssueServiceToken`) por um JWT de **5 min** assinado com **Ed25519** (`sub` = serviço, `scope`, `jti`). Quem recebe (auth, catalog, inventory, purchasing) verifica com a **chave pública**, localmente — sem chamar o auth a cada requisição. `internal/servicetoken/` em cada serviço: `issuer.go` (só auth), `verify.go` (interceptor), `source.go` (cache + renova 30s antes de vencer; vai em toda chamada via `grpc.WithPerRPCCredentials`). Log de cada chamada mostra `caller` (quem chamou). **Demo (grpcurl na rede do compose):** sem token → `Unauthenticated`; segredo errado → `Unauthenticated`; token adulterado → assinatura inválida. Limitação conhecida: rede interna sem TLS (próximo passo: mTLS). |
 | 9.2 | 401 ≠ 403 | ✅ | `api-gateway/internal/auth/middleware.go`: `RequireAuth` → 401 (sem token/inválido/expirado), `RequireRole` → 403. Entre serviços: `Unauthenticated` vs `PermissionDenied`. |
 | 9.3 | Biblioteca madura + algoritmo imposto por quem verifica | ✅ | `golang-jwt/jwt/v5`; `ValidateToken` com `WithValidMethods(HS256)` + `WithExpirationRequired`. Teste `TestValidateToken_RejectsOtherAlgorithms` prova que `alg:none` e HS512 são recusados. Token de serviço: só `EdDSA`. |
-| 9.4 | Token carrega permissão/escopo | 🟡 | Usuário: claim `role` (admin/operador). ❌ Falta: escopos nos tokens de serviço (ex.: `catalog:read`) e `RequireRole` nas rotas de cadastro (operador recebe 403 ao cadastrar produto, mas lança compra). |
+| 9.4 | Token carrega permissão/escopo | ✅ | **Serviços:** política em `auth-service/internal/servicetoken/issuer.go` (`ClientScopes`, menor privilégio): gateway tem `catalog:read/write`, `inventory:read`, `purchasing:write`, `auth:*`; purchasing só `catalog:read`. Cada serviço mapeia método → escopo; método fora do mapa é negado. Demo: token do purchasing chamando `CreateProduct` → `PermissionDenied: serviço "purchasing-service" não tem o escopo "catalog:write"`; o mesmo token lendo unidades → OK. Ninguém tem `inventory:write` (lote só nasce pelo evento). **Usuários:** claim `role`; cadastros (POST/PATCH de produto, fornecedor, unidade, usuário) só `admin`. Demo: `operador@mtv.com.br` cria produto → `403`, lista produtos → `200`, lança compra → `201`. |
 | 9.5 | Segredos via env, `.env.example` | ✅ | Serviços leem tudo de env e validam na subida (`internal/config`, fail-fast). Compose: nenhum valor no `compose.yaml` — tudo `${VAR:?...}` vindo do `.env`; sem `.env` ele para dizendo qual variável falta. `.env.example` documenta cada variável; `deploy/local/gen-env.sh` gera tudo aleatório (`openssl rand`, arquivo com permissão 600). Produção: Secrets do k8s (`deploy/*/secret.yaml` são só moldes). |
 
 ## 10 — Containerização e orquestração
@@ -78,5 +78,5 @@ Na raiz do projeto, com o Docker Desktop aberto e internet (1º build baixa imag
 2. ✅ 7.2 + 7.3 (ViaCEP: retry com backoff + circuit breaker + fallback).
 3. ✅ 7.4 (rate limit no login).
 4. ✅ 9.5 / 10.3 (`.env` + `.env.example`). 🔜 Teste de 1ª subida do zero fica para o Mac (checklist no topo).
-5. ❌ 9.1 + 9.4 (tokens de serviço com escopo; `RequireRole` nos cadastros).
+5. ✅ 9.1 + 9.4 (tokens de serviço Ed25519 com escopo; `RequireRole("admin")` nos cadastros).
 6. Roteiro da demo, item por item, a partir desta tabela.

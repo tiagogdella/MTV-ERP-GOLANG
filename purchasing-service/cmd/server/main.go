@@ -28,10 +28,12 @@ import (
 	"mtv-erp/purchasing-service/internal/interceptors"
 	"mtv-erp/purchasing-service/internal/messaging"
 	"mtv-erp/purchasing-service/internal/observability"
+	authv1 "mtv-erp/purchasing-service/internal/pb/auth/v1"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
 	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 	"mtv-erp/purchasing-service/internal/relay"
 	"mtv-erp/purchasing-service/internal/service"
+	"mtv-erp/purchasing-service/internal/servicetoken"
 )
 
 func main() {
@@ -71,8 +73,22 @@ func main() {
 	slog.Info("Conectado ao banco de dados")
 
 	//Abrindo conexão com Catalog
+	// Item 9.1: conexão própria com o auth só para pedir o token de serviço
+	// (sem credencial — pedir o token não pode exigir um token).
+	authConn, err := grpc.NewClient(cfg.AuthServiceAddr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
+	if err != nil {
+		slog.Error("falha ao conectar com o auth-service", "error", err)
+		os.Exit(1)
+	}
+	defer authConn.Close()
+	serviceToken := servicetoken.NewTokenSource(authv1.NewAuthServiceClient(authConn), cfg.ServiceClientID, cfg.ServiceClientSecret)
+
 	catalogConn, err := grpc.NewClient(cfg.CatalogServiceAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithPerRPCCredentials(serviceToken),                   // item 9.1: "authorization: Bearer <token de serviço>"
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),         // item 8.4: leva o traceparent
 		grpc.WithUnaryInterceptor(interceptors.ForwardRequestID()), // item 8.2: leva o x-request-id
 	)
@@ -116,12 +132,23 @@ func main() {
 
 	prometheus.MustRegister(srvMetrics)
 
+	servicePublicKey, err := servicetoken.ParsePublicKey(cfg.ServiceTokenPublicKey)
+	if err != nil {
+		slog.Error("SERVICE_TOKEN_PUBLIC_KEY inválida", "error", err)
+		os.Exit(1)
+	}
+	serviceTokenVerifier := servicetoken.NewVerifier(servicePublicKey)
+
 	grpcServer := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(
 			srvMetrics.UnaryServerInterceptor(),
 			interceptors.Recovery(),
 			interceptors.Logging(),
+			// Item 9.1/9.4: só serviço com token válido e o escopo do método entra.
+			servicetoken.UnaryServerInterceptor(serviceTokenVerifier, map[string]string{
+				purchasingv1.PurchasingService_CreatePurchase_FullMethodName: "purchasing:write",
+			}),
 		),
 	)
 

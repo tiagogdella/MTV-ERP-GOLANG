@@ -7,20 +7,22 @@ import (
 )
 
 type Config struct {
-	Port        string
-	Environment string
-	DatabaseURL string
-	GRPCPort    string
-	RabbitMQURL string
+	Port                  string
+	Environment           string
+	DatabaseURL           string
+	GRPCPort              string
+	ServiceTokenPublicKey string // item 9.1: chave pública Ed25519 (base64) que verifica tokens de serviço
+	RabbitMQURL           string
 }
 
 func Load() (Config, error) {
 	cfg := Config{
-		Port:        getEnv("PORT", "8080"),
-		Environment: getEnv("ENVIRONMENT", "local"),
-		DatabaseURL: getEnv("DATABASE_URL", ""),
-		GRPCPort:    getEnv("GRPC_PORT", "9090"),
-		RabbitMQURL: getEnv("RABBITMQ_URL", ""),
+		Port:                  getEnv("PORT", "8080"),
+		Environment:           getEnv("ENVIRONMENT", "local"),
+		DatabaseURL:           getEnv("DATABASE_URL", ""),
+		GRPCPort:              getEnv("GRPC_PORT", "9090"),
+		ServiceTokenPublicKey: getEnv("SERVICE_TOKEN_PUBLIC_KEY", ""),
+		RabbitMQURL:           getEnv("RABBITMQ_URL", ""),
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -41,6 +43,10 @@ func (c Config) validate() error {
 
 	if strings.TrimSpace(c.RabbitMQURL) == "" {
 		return fmt.Errorf("RABBITMQ_URL não pode ser vazio")
+	}
+
+	if c.ServiceTokenPublicKey == "" {
+		return fmt.Errorf("SERVICE_TOKEN_PUBLIC_KEY não pode ser vazio")
 	}
 
 	return nil

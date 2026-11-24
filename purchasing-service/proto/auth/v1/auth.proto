@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package auth.v1;
+
+option go_package = "mtv-erp/purchasing-service/internal/pb/auth/v1;authv1";
+
+message LoginRequest {
+    string email = 1;
+    string password = 2;
+}
+
+message LoginResponse {
+    string token = 1;
+}
+
+message ValidateTokenRequest {
+    string token = 1;
+}
+
+message ValidateTokenResponse {
+    bool valid = 1;
+    string user_id = 2;
+    string role = 3;
+}
+
+message CreateUserRequest {
+    string email = 1;
+    string password = 2;
+    string role = 3;
+}
+
+message CreateUserResponse {
+    string user_id = 1;
+}
+
+// Token de serviço (client credentials, item 9.1): cada serviço tem client_id e
+// client_secret próprios e troca por um JWT curto, assinado com Ed25519, que
+// carrega os escopos que aquele serviço pode usar.
+message IssueServiceTokenRequest {
+    string client_id = 1;
+    string client_secret = 2;
+}
+
+message IssueServiceTokenResponse {
+    string access_token = 1;
+    int64 expires_in_seconds = 2;
+}
+
+service AuthService {
+    rpc Login(LoginRequest) returns (LoginResponse);
+    rpc ValidateToken(ValidateTokenRequest) returns (ValidateTokenResponse);
+    rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
+    rpc IssueServiceToken(IssueServiceTokenRequest) returns (IssueServiceTokenResponse);
+}

@@ -143,3 +143,15 @@ RabbitMQ roda como StatefulSet (`deploy/rabbitmq/`), Service `rabbitmq:5672`. Cr
 - **Ordem de deploy de um fluxo novo de eventos: consumidor antes do publicador** — quem consome declara a fila; sem fila ligada, o relay do purchasing recebe "não roteado" e deixa o evento pendente na outbox (não perde, mas atrasa).
 - Ver filas: `kubectl exec -n mtv-erp rabbitmq-0 -- rabbitmqctl list_queues name type messages consumers`
 - Fila de mensagens mortas: `inventory.purchase-created.dlq`. Mensagem lá = evento inválido ou que falhou 150 vezes; investigar pelo log do inventory e reprocessar movendo de volta pela management UI (`kubectl port-forward -n mtv-erp svc/rabbitmq 15672:15672` → `http://localhost:15672`).
+
+## ⚠️ Antes do próximo deploy no cluster (pendências de 2026-11-24)
+
+As imagens novas exigem variáveis que o cluster ainda não tem — sem elas o pod sai com erro claro de config e fica em CrashLoopBackOff (o pod antigo segue atendendo, porque o rolling update só troca quando o novo fica pronto):
+
+- **Tokens de serviço (item 9.1):** par Ed25519 gerado uma vez (mesmo comando do `deploy/local/gen-env.sh`):
+  - `auth-service-secret`: `SERVICE_TOKEN_PRIVATE_KEY` e `SERVICE_CLIENTS` (`api-gateway=<segredo>,purchasing-service=<segredo>`).
+  - `catalog-service-secret`, `inventory-service-secret`, `purchasing-service-secret`: `SERVICE_TOKEN_PUBLIC_KEY` (pública não é segredo, mas fica junto pra não espalhar).
+  - `api-gateway-secret` (criar) e `purchasing-service-secret`: `SERVICE_CLIENT_SECRET` de cada um.
+  - ConfigMap do purchasing: `AUTH_SERVICE_ADDR: "auth-service:9090"`.
+- **Mensageria:** migrations 000004 (inventory) e 000003/000004 (purchasing) e `RABBITMQ_URL` nos Secrets (seção "Mensageria" acima).
+- Ordem: Secrets/ConfigMaps → migrations → auth → catalog/inventory → purchasing → gateway.

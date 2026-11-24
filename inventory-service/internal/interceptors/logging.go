@@ -16,10 +16,11 @@ import (
 // 8.2) e trace_id (OpenTelemetry, item 8.4). Também põe o request_id no context
 // para o handler e para as chamadas que ele fizer adiante (ForwardRequestID).
 func Logging() grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
+	return func(ctx context.Context, req any, serverInfo *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 		start := time.Now()
 		requestID := requestIDFromIncoming(ctx)
 		ctx = WithRequestID(ctx, requestID)
+		ctx, info := withCallInfo(ctx)
 
 		resp, err = handler(ctx, req)
 
@@ -32,7 +33,8 @@ func Logging() grpc.UnaryServerInterceptor {
 		slog.Log(ctx, level, "chamada gRPC",
 			"request_id", requestID,
 			"trace_id", trace.SpanContextFromContext(ctx).TraceID().String(),
-			"method", info.FullMethod,
+			"caller", info.caller,
+			"method", serverInfo.FullMethod,
 			"duration_ms", time.Since(start).Milliseconds(),
 			"code", code.String(),
 		)

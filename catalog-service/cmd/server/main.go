@@ -2,26 +2,27 @@ package main
 
 import (
 	"log/slog"
-	"os"
 	"net/http"
+	"os"
 
-	"mtv-erp/catalog-service/internal/config"
-	"mtv-erp/catalog-service/internal/health"
+	"context"
+	grpcprom "github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"google.golang.org/grpc/reflection"
-	"mtv-erp/catalog-service/internal/db"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	grpchealth "google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
-	"net"
-	"context"
-	"mtv-erp/catalog-service/internal/observability"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"mtv-erp/catalog-service/internal/interceptors"
+	"google.golang.org/grpc/reflection"
+	"mtv-erp/catalog-service/internal/config"
+	"mtv-erp/catalog-service/internal/db"
 	"mtv-erp/catalog-service/internal/grpcserver"
+	"mtv-erp/catalog-service/internal/health"
+	"mtv-erp/catalog-service/internal/interceptors"
+	"mtv-erp/catalog-service/internal/observability"
 	catalogv1 "mtv-erp/catalog-service/internal/pb/catalog/v1"
-	grpcprom "github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus"
-	"github.com/prometheus/client_golang/prometheus"
+	"mtv-erp/catalog-service/internal/servicetoken"
+	"net"
 )
 
 func main() {
@@ -62,12 +63,34 @@ func main() {
 
 	prometheus.MustRegister(srvMetrics)
 
+	servicePublicKey, err := servicetoken.ParsePublicKey(cfg.ServiceTokenPublicKey)
+	if err != nil {
+		slog.Error("SERVICE_TOKEN_PUBLIC_KEY inválida", "error", err)
+		os.Exit(1)
+	}
+	serviceTokenVerifier := servicetoken.NewVerifier(servicePublicKey)
+
 	grpcServer := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(
 			srvMetrics.UnaryServerInterceptor(),
 			interceptors.Recovery(),
 			interceptors.Logging(),
+			// Item 9.1/9.4: só serviço com token válido e o escopo do método entra.
+			servicetoken.UnaryServerInterceptor(serviceTokenVerifier, map[string]string{
+				catalogv1.CatalogService_CreateProduct_FullMethodName:       "catalog:write",
+				catalogv1.CatalogService_DeactivateProduct_FullMethodName:   "catalog:write",
+				catalogv1.CatalogService_CreateSupplier_FullMethodName:      "catalog:write",
+				catalogv1.CatalogService_DeactivateSupplier_FullMethodName:  "catalog:write",
+				catalogv1.CatalogService_CreateUnitOfMeasure_FullMethodName: "catalog:write",
+				catalogv1.CatalogService_ListProducts_FullMethodName:        "catalog:read",
+				catalogv1.CatalogService_GetProduct_FullMethodName:          "catalog:read",
+				catalogv1.CatalogService_ListSuppliers_FullMethodName:       "catalog:read",
+				catalogv1.CatalogService_GetSupplier_FullMethodName:         "catalog:read",
+				catalogv1.CatalogService_ListUnitsOfMeasure_FullMethodName:  "catalog:read",
+				catalogv1.CatalogService_ConvertToKg_FullMethodName:         "catalog:read",
+				catalogv1.CatalogService_ConvertFromKg_FullMethodName:       "catalog:read",
+			}),
 		),
 	)
 
@@ -79,7 +102,7 @@ func main() {
 	healthServer := grpchealth.NewServer()
 	grpc_health_v1.RegisterHealthServer(grpcServer, healthServer)
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
-	
+
 	lis, err := net.Listen("tcp", ":"+cfg.GRPCPort)
 	if err != nil {
 		slog.Error("falha ao abrir porta gRPC", "error", err)
@@ -88,7 +111,7 @@ func main() {
 
 	go func() {
 		slog.Info("servidor gRPC iniciado", "port", cfg.GRPCPort)
-		if err := grpcServer.Serve(lis); err != nil{
+		if err := grpcServer.Serve(lis); err != nil {
 			slog.Error("servidor gRPC parou", "error", err)
 			os.Exit(1)
 		}

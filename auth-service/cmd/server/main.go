@@ -2,23 +2,25 @@ package main
 
 import (
 	"log/slog"
-	"os"
-	"net/http"
 	"net"
+	"net/http"
+	"os"
 
-	"mtv-erp/auth-service/internal/config"
-	"mtv-erp/auth-service/internal/health"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"mtv-erp/auth-service/internal/db"
-	"google.golang.org/grpc"
-	"mtv-erp/auth-service/internal/grpcserver"
-	authpb "mtv-erp/auth-service/internal/authpb/auth/v1"
 	"context"
-	"mtv-erp/auth-service/internal/observability"
-	"mtv-erp/auth-service/internal/interceptors"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	grpcprom "github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"google.golang.org/grpc"
+	authpb "mtv-erp/auth-service/internal/authpb/auth/v1"
+	"mtv-erp/auth-service/internal/config"
+	"mtv-erp/auth-service/internal/db"
+	"mtv-erp/auth-service/internal/grpcserver"
+	"mtv-erp/auth-service/internal/health"
+	"mtv-erp/auth-service/internal/interceptors"
+	"mtv-erp/auth-service/internal/observability"
+	"mtv-erp/auth-service/internal/servicetoken"
+	"time"
 )
 
 func main() {
@@ -58,15 +60,34 @@ func main() {
 
 	prometheus.MustRegister(srvMetrics)
 
+	// Item 9.1: o auth é o emissor dos tokens de serviço e também os exige.
+	privateKey, err := servicetoken.ParsePrivateKey(cfg.ServiceTokenPrivateKey)
+	if err != nil {
+		slog.Error("SERVICE_TOKEN_PRIVATE_KEY inválida", "error", err)
+		os.Exit(1)
+	}
+	clientSecrets, err := servicetoken.ParseClients(cfg.ServiceClients)
+	if err != nil {
+		slog.Error("SERVICE_CLIENTS inválido", "error", err)
+		os.Exit(1)
+	}
+	issuer := servicetoken.NewIssuer(privateKey, clientSecrets, 5*time.Minute)
+
 	grpcServer := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(
 			srvMetrics.UnaryServerInterceptor(),
 			interceptors.Recovery(),
 			interceptors.Logging(),
+			servicetoken.UnaryServerInterceptor(servicetoken.NewVerifier(issuer.PublicKey()), map[string]string{
+				authpb.AuthService_Login_FullMethodName:             "auth:login",
+				authpb.AuthService_ValidateToken_FullMethodName:     "auth:login",
+				authpb.AuthService_CreateUser_FullMethodName:        "auth:users:write",
+				authpb.AuthService_IssueServiceToken_FullMethodName: servicetoken.Public,
+			}),
 		),
 	)
-	authpb.RegisterAuthServiceServer(grpcServer, grpcserver.NewServer(repo, cfg.JWTSecret))
+	authpb.RegisterAuthServiceServer(grpcServer, grpcserver.NewServer(repo, cfg.JWTSecret, issuer))
 
 	srvMetrics.InitializeMetrics(grpcServer)
 

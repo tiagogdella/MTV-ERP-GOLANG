@@ -32,6 +32,7 @@ import (
 	inventoryv1 "mtv-erp/api-gateway/internal/pb/inventory/v1"
 	purchasingv1 "mtv-erp/api-gateway/internal/pb/purchasing/v1"
 	"mtv-erp/api-gateway/internal/ratelimit"
+	"mtv-erp/api-gateway/internal/servicetoken"
 )
 
 // @title MTV ERP API
@@ -66,10 +67,24 @@ func main() {
 
 	// Clients gRPC. Toda chamada de saída leva o traceparent (otelgrpc, item 8.4)
 	// e o X-Request-Id da borda (item 8.2) no metadata.
+	// Item 9.1: conexão própria com o auth só para pedir o token de serviço do
+	// gateway (sem credencial — pedir o token não pode exigir um token).
+	tokenConn, err := grpc.NewClient(cfg.AuthServiceAddr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
+	if err != nil {
+		slog.Error("falha ao conectar com o auth-service (token de serviço)", "error", err)
+		os.Exit(1)
+	}
+	defer tokenConn.Close()
+	serviceToken := servicetoken.NewTokenSource(authv1.NewAuthServiceClient(tokenConn), cfg.ServiceClientID, cfg.ServiceClientSecret)
+
 	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()), // Sem TLS/mTLS no momento
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithUnaryInterceptor(forwardRequestID),
+		grpc.WithPerRPCCredentials(serviceToken), // item 9.1: token de serviço em toda chamada
 	}
 
 	catalogConn, err := grpc.NewClient(cfg.CatalogServiceAddr, dialOptions...)
@@ -135,31 +150,34 @@ func main() {
 		r.With(ratelimit.PerIP(5, time.Minute)).Post("/auth/login", handlers.HandleLogin(authClient))
 
 		r.Group(func(r chi.Router) {
-			r.Use(auth.RequireAuth(authClient)) // Middleware
-			r.With(auth.RequireRole("admin")).Post("/users", handlers.HandleCreateUser(authClient))
+			r.Use(auth.RequireAuth(authClient)) // Item 9.2: sem token/token inválido → 401
+			// Item 9.4: cadastros (produto, fornecedor, unidade) só admin → 403 para operador.
+			// Leitura, estoque e lançamento de compra: qualquer usuário autenticado.
+			adminOnly := auth.RequireRole("admin")
+			r.With(adminOnly).Post("/users", handlers.HandleCreateUser(authClient))
 
 			r.Route("/products", func(r chi.Router) {
 				r.Get("/", handlers.HandleListProducts(catalogClient))
-				r.Post("/", handlers.HandleCreateProduct(catalogClient))
+				r.With(adminOnly).Post("/", handlers.HandleCreateProduct(catalogClient))
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", handlers.HandleGetProduct(catalogClient))
-					r.Patch("/", handlers.HandleDeactivateProduct(catalogClient))
+					r.With(adminOnly).Patch("/", handlers.HandleDeactivateProduct(catalogClient))
 					r.Get("/stock", handlers.HandleGetProductStock(inventoryClient))
 				})
 			})
 			r.Route("/suppliers", func(r chi.Router) {
 				r.Get("/", handlers.HandleListSuppliers(catalogClient))
-				r.Post("/", handlers.HandleCreateSupplier(catalogClient))
+				r.With(adminOnly).Post("/", handlers.HandleCreateSupplier(catalogClient))
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", handlers.HandleGetSupplier(catalogClient))
-					r.Patch("/", handlers.HandleDeactivateSupplier(catalogClient))
+					r.With(adminOnly).Patch("/", handlers.HandleDeactivateSupplier(catalogClient))
 				})
 			})
 			r.Get("/lots/{id}", handlers.HandleGetLotDetails(inventoryClient))
 
 			r.Route("/units", func(r chi.Router) {
 				r.Get("/", handlers.HandleListUnits(catalogClient))
-				r.Post("/", handlers.HandleCreateUnit(catalogClient))
+				r.With(adminOnly).Post("/", handlers.HandleCreateUnit(catalogClient))
 				r.Get("/{id}/conversion", handlers.HandleConvertUnit(catalogClient))
 			})
 			r.Post("/purchases", handlers.HandleCreatePurchase(purchasingClient))

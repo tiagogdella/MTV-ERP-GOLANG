@@ -8,26 +8,31 @@ import (
 
 // Struct
 type Config struct {
-	Port               		string
-	Environment        		string
-	CatalogServiceAddr 		string
-	ViaCEPBaseURL      		string
-	AuthServiceAddr    		string
-	PurchasingServiceAddr 	string
-	InventoryServiceAddr 	string
-	CORSAllowedOrigins []string
+	Port                  string
+	Environment           string
+	CatalogServiceAddr    string
+	ViaCEPBaseURL         string
+	AuthServiceAddr       string
+	PurchasingServiceAddr string
+	InventoryServiceAddr  string
+	CORSAllowedOrigins    []string
+	// Item 9.1: identidade do gateway ao chamar os serviços (client credentials).
+	ServiceClientID     string
+	ServiceClientSecret string
 }
 
 func Load() (Config, error) {
 	cfg := Config{
-		Port:               	getEnv("PORT", "8080"),
-		Environment:        	getEnv("ENVIRONMENT", "local"),
-		CatalogServiceAddr: 	getEnv("CATALOG_SERVICE_ADDR", ""), // Sem default
-		ViaCEPBaseURL:      	getEnv("VIACEP_BASE_URL", "https://viacep.com.br"),
-		AuthServiceAddr:     	getEnv("AUTH_SERVICE_ADDR", ""),
-		PurchasingServiceAddr:  getEnv("PURCHASING_SERVICE_ADDR", ""),	
-		InventoryServiceAddr: 	getEnv("INVENTORY_SERVICE_ADDR", ""),	
-		CORSAllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:3000")),	
+		Port:                  getEnv("PORT", "8080"),
+		Environment:           getEnv("ENVIRONMENT", "local"),
+		CatalogServiceAddr:    getEnv("CATALOG_SERVICE_ADDR", ""), // Sem default
+		ViaCEPBaseURL:         getEnv("VIACEP_BASE_URL", "https://viacep.com.br"),
+		AuthServiceAddr:       getEnv("AUTH_SERVICE_ADDR", ""),
+		PurchasingServiceAddr: getEnv("PURCHASING_SERVICE_ADDR", ""),
+		InventoryServiceAddr:  getEnv("INVENTORY_SERVICE_ADDR", ""),
+		CORSAllowedOrigins:    splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "http://localhost:3000")),
+		ServiceClientID:       getEnv("SERVICE_CLIENT_ID", "api-gateway"),
+		ServiceClientSecret:   getEnv("SERVICE_CLIENT_SECRET", ""),
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -53,6 +58,10 @@ func (c Config) validate() error {
 	}
 	if c.InventoryServiceAddr == "" {
 		return fmt.Errorf("INVENTORY_SERVICE_ADDR não pode ser vazio")
+	}
+
+	if c.ServiceClientSecret == "" {
+		return fmt.Errorf("SERVICE_CLIENT_SECRET não pode ser vazio")
 	}
 
 	return nil
