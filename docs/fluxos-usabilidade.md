@@ -25,10 +25,12 @@ flowchart TD
     F -- Não --> H[Confirma lançamento]
     H --> I{Validação: produtos ativos, quantidades > 0?}
     I -- Não --> I1[Mostra erro, mantém formulário preenchido]
-    I -- Sim --> J[Sistema cria um lote por produto lançado, associa quantidade em kg]
-    J --> K[Estoque atualizado — RF-INV-1]
-    K --> L[Confirma compra lançada e mostra lotes criados]
+    I -- Sim --> J[Compra gravada — confirma: os lotes aparecem no estoque em instantes]
+    J -.assíncrono, via evento.-> K[Sistema cria um lote por produto lançado, em kg — RF-INV-1]
+    K --> L[Estoque atualizado]
 ```
+
+**Atualizado (2026-11-24):** o lote não é mais criado na mesma operação da compra — a compra responde na hora e o lote nasce alguns instantes depois, pelo evento `PurchaseCreated` (ADR-0007). Por isso a tela confirma a compra e avisa que os lotes aparecem em instantes, em vez de listar os lotes criados. Cadastro de fornecedor "ali mesmo" (C1) ainda não existe no frontend — no MVP os fornecedores vêm do cadastro/seed.
 
 **Validado (2026-08-24):** compra pode ter mais de um produto (um lote por produto); bloqueio de nota fiscal duplicada por fornecedor+número, refletido no `requisitos.md` (RF-PUR-1/RN1, RN3, RN6).
 

@@ -28,14 +28,19 @@ flowchart TB
     GW -- gRPC --> CAT
     GW -- gRPC --> PUR
     GW -- gRPC --> INV
+    PUR -- gRPC, valida e converte kg --> CAT
     PUR -. evento CompraLançada .-> MQ
     MQ -. consome evento .-> INV
 ```
+
+> Visão mais detalhada (bancos, ViaCEP, Jaeger, fluxo da compra, RabbitMQ, segurança entre serviços): `docs/diagramas.md`.
 
 ### Notas
 
 - **gateway (BFF)** é o único ponto de entrada REST — nunca tem lógica de negócio própria, só traduz REST → gRPC e valida token com o `auth-service` antes de repassar (ver Fase 5 do TODO).
 - **auth-service, catalog-service, purchasing-service, inventory-service**: cada um com seu próprio banco (database-per-service, RNF3) — não desenhei os bancos individualmente pra não poluir, mas vale lembrar que não existe FK física entre eles.
 - **Fornecedor e cliente** vivem dentro de `catalog-service` (suposição registrada em `docs/requisitos.md`, ainda não confirmada de vez — revisitar se um dia `partners-service` sair do backlog).
-- A seta `purchasing-service → RabbitMQ → inventory-service` representa o estado **alvo** do sistema (Fase 6 do TODO). No MVP inicial (Fase 4), essa comunicação começa como uma chamada gRPC síncrona direta entre os dois serviços, e só migra pra evento assíncrono via RabbitMQ mais adiante — o diagrama já mostra pra onde a arquitetura caminha, não o primeiro incremento. *(Atualizado em 2026-08-27: era NATS, trocado por RabbitMQ — ver ADR-0009.)*
+- A seta `purchasing-service → RabbitMQ → inventory-service` **é o estado atual** desde 2026-11-24 (ADR-0007, aceita): a compra grava o evento `PurchaseCreated` na outbox e o lote é criado pelo consumidor do inventory. A chamada gRPC síncrona `CreateLot` que existia na Fase 4 foi removida. *(Histórico: era NATS até 2026-08-27 — ADR-0009.)*
+- `purchasing-service → catalog-service` é a única chamada gRPC entre serviços de domínio: valida fornecedor/produto e converte a quantidade para kg antes de gravar a compra.
+- Toda chamada gRPC entre serviços leva um **token de serviço** (JWT Ed25519 com escopo, emitido pelo auth) — ver `docs/apresentacao-2.md` item 9.1.
 - **Pós-MVP** (sales, financial, fiscal, partners, notification) documentado como caixa separada, sem seta ainda — são bounded contexts que existem no raciocínio de negócio (`docs/requisitos.md` já tem RF-VEN/RF-FIN pra eles) mas não têm integração desenhada até esse ponto do projeto.

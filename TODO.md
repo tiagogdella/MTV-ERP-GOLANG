@@ -356,7 +356,8 @@ Convenções:
 - [x] Documentar o fluxo assíncrono resultante num ADR-0007: "Lançamento de compra via evento assíncrono (RabbitMQ)"
 
 ### Observabilidade da mensageria
-- [ ] Propagar trace context através do evento RabbitMQ (correlacionar span do publish com o do consumo)
+- [x] Propagar trace context através do evento RabbitMQ (correlacionar span do publish com o do consumo)
+  *(feito em 2026-11-24 — outbox ganhou `request_id` e `traceparent` (migration purchasing 000004); o relay reconstrói o contexto e abre o span `publish purchase.created`; o publisher põe `traceparent` + `x-request-id` nos headers AMQP; o consumidor extrai e abre `consume inventory.purchase-created`. Junto: `otelhttp` na borda do gateway e `otelgrpc.NewClientHandler()` em todo client gRPC (antes nenhuma chamada de saída levava o traceparent — o gateway nem aparecia no Jaeger). Resultado: 1 trace com 13 spans do gateway ao inventory. Ver `docs/apresentacao-2.md` itens 8.2/8.4.)*
 - [x] Adicionar métrica de mensagens processadas/falhas no inventory-service
   *(feito em 2026-11-23 junto com o consumidor — `inventory_messages_processed_total{queue,result}` com `result` = `ack` | `dead_letter` | `requeue`)*
 
@@ -367,13 +368,16 @@ Convenções:
 - [ ] Escrever teste E2E do fluxo completo: login → cadastro de produto → criação de pedido de compra → recebimento → evento assíncrono → lote criado → consulta de estoque
 - [ ] Revisar mensagens de erro consistentes em todos os serviços (texto, não código — o código gRPC apropriado já foi adiantado pra Fase 5, é pré-requisito do gateway)
   📚 Estudar: gRPC status codes — quando usar `InvalidArgument` vs `FailedPrecondition` vs `NotFound`
-- [ ] Revisar logs estruturados de todos os serviços (padronizar campos: `service`, `trace_id`, `level`)
+- [~] Revisar logs estruturados de todos os serviços (padronizar campos: `service`, `trace_id`, `level`)
+  *(2026-11-24 — todo log de chamada gRPC tem `request_id`, `trace_id`, `caller` (serviço que chamou), `method`, `code`, `duration_ms`, com nível ERROR para erro de infra; gateway trocou o `middleware.Logger` (texto) por slog JSON com rota-molde. Falta só o campo `service` fixo em cada log.)*
 - [~] Criar dashboard Grafana consolidado do MVP (requests/s, latência, taxa de erro por serviço)
   *(api-gateway feito em 2026-10-19 — (1) `prometheus.yml` do servidor (`/home/admintiago/monitoring/prometheus/prometheus.yml`, fora do repo) ganhou os jobs `api-gateway` (`172.18.0.1:30084`) e `purchasing-service` (`:30083`), que tinham NodePort de métricas mas nunca eram coletados; reload via `docker kill --signal=HUP prometheus`. (2) `api-gateway/internal/metrics/http.go`: middleware no router raiz (pra contar inclusive os `401` do `RequireAuth`) com counter `http_requests_total{method,route,status}` e histograma `http_request_duration_seconds{method,route}`; label `route` usa o **molde** do chi (`RoutePattern()`, lido depois do `next`), nunca a URL real — evita explosão de cardinalidade com IDs; rota inexistente vira `"desconhecida"`. Achado: requisição barrada no middleware de auth tem molde `/api/v1/products` e a que chega no handler tem `/api/v1/products/` — mesma rota em 2 séries; normalizado com `TrimSuffix("/")`. Status capturado com `middleware.NewWrapResponseWriter` (o `ResponseWriter` padrão não expõe o status escrito). (3) Dashboard RED versionado em `deploy/monitoring/grafana-api-gateway.json` (import com `__inputs`/`${DS_PROMETHEUS}`): serviços no ar, req/s por rota, req/s por status (empilhado), taxa de erro, p95; filtra `route=~"/api/.*"` pra tirar probes do kubelet e scrape do Prometheus. Medido: p95 de `/addresses/{cep}` ~490ms (ViaCEP) vs ~9ms nas rotas do catalog. Falta: métricas de requisição nos serviços gRPC (interceptor), que hoje só expõem métricas do processo Go)*
   *(serviços gRPC feitos em 2026-10-19/20 — auth, catalog, inventory, purchasing e service-template com `go-grpc-middleware/providers/prometheus` v1.1.1 (decisão do usuário: biblioteca pronta em vez de interceptor próprio): `grpc_server_handled_total{grpc_method,grpc_code}` + histograma `grpc_server_handling_seconds`. Interceptor de métricas é o **primeiro** da chain (fica por fora do `Recovery`, senão panic passa direto sem ser contado). `InitializeMetrics` cria as séries zeradas pra todo método × código (204 séries no catalog sem tráfego: 12 RPCs × 17 códigos) — resolve o undercount de série nova. Achado: com os buckets padrão (primeiro em 5ms), todo RPC interno dava p95 = 4,75ms — artefato de interpolação (0,95 × 5ms) por tudo cair no primeiro bucket; buckets trocados por `0.0005…1`. Medido de verdade: `ValidateToken` 0,67ms, `ListProducts`/`GetProduct` ~2,4ms, gateway `/products` ~9,5ms → ~6ms é rede (2 idas e voltas) + gateway, não trabalho dos serviços. `ValidateToken` é o RPC mais chamado do sistema (1 por requisição protegida) — auth é ponto único de falha. Dashboard ganhou seção gRPC: chamadas/s por método, por código (empilhado), **taxa de erro de infra** (só `Internal|Unavailable|DeadlineExceeded|Unknown|DataLoss` — `NotFound` etc. são resposta de negócio, não falha) e p95 por método; janelas trocadas de `[1m]` pra `[5m]` (tráfego em rajada dava NaN). Pendente: template com os buckets novos (commit separado))*
-- [ ] Revisar e ajustar timeouts/retries nas chamadas gRPC entre serviços
+- [~] Revisar e ajustar timeouts/retries nas chamadas gRPC entre serviços
+  *(2026-11-24 — toda requisição tem deadline de 10s na borda (`middleware.Timeout`) e o deadline atravessa as chamadas gRPC; retry com backoff + circuit breaker no ViaCEP; RabbitMQ com reconexão e limite de entregas. Falta: retry nas chamadas gRPC internas — de propósito, só faria sentido em métodos idempotentes.)*
 - [ ] Rodar teste de carga leve (ex: `k6` ou `hey`) no gateway pra validar que não quebra sob uso simultâneo básico
-- [ ] Revisão de segurança básica (secrets não hardcoded, HTTPS no ingress, rate limit simples no gateway)
+- [~] Revisão de segurança básica (secrets não hardcoded, HTTPS no ingress, rate limit simples no gateway)
+  *(2026-11-24 — feitos: segredos só via env/.env (fora do git, `.env.example`, `gen-env.sh`), rate limit no login (5/min por IP → 429), JWT com algoritmo imposto (`alg:none` recusado), tokens de serviço Ed25519 com escopo entre serviços, cadastros só para `admin`. Falta: HTTPS no Ingress e TLS/mTLS na rede interna.)*
 
 ---
 
@@ -382,7 +386,8 @@ Convenções:
 - [ ] Montar portal VitePress (`docs/`) com estrutura de navegação (Visão Geral, ADRs, Serviços, Domínio)
 - [ ] Gerar e publicar docs dos `.proto` via Buf no portal
 - [ ] Publicar Swagger/OpenAPI do gateway no portal
-- [ ] Desenhar diagramas C4 finais (Context, Container, Component dos 4 serviços de domínio) em Mermaid
+- [~] Desenhar diagramas C4 finais (Context, Container, Component dos 4 serviços de domínio) em Mermaid
+  *(2026-11-24 — `docs/diagramas.md`: arquitetura (nível container, com bancos/RabbitMQ/ViaCEP/Jaeger), dual-write × outbox, sequência da compra, topologia do RabbitMQ, cenário de falha, idempotência, estados do circuit breaker, token entre serviços, viagem do request ID/trace. Revisados os antigos: `contexto-c4.md` (seta purchasing→catalog, RabbitMQ agora é o estado atual), `modelo-dados.md` (outbox, safra, UNIQUE do lote, cliente marcado pós-MVP), `fluxos-usabilidade.md` (fluxo 1 assíncrono), `apresentacao.md` marcado como histórico, nota na ADR-0001. Falta só o nível Component, se fizer falta.)*
 - [ ] Escrever página de domínio explicando lote, unidades de comercialização e conversão pra kg (pública, didática)
 - [ ] Revisar todos os ADRs (status atualizado: aceito/superado)
 - [x] Ambiente local completo para a apresentação (`docker compose up -d --build` na raiz)

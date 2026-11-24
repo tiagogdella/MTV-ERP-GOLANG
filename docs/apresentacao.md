@@ -1,3 +1,5 @@
+> **Histórico** — cola da 1ª apresentação (15/10/2026, `Makefile` local que não existe mais). A da apresentação final é `docs/apresentacao-2.md`.
+
 # Cola da apresentação: api-gateway + catalog-service
 
 **Quinta, 15/10/2026 · 15 minutos · sem slides · roda local no Mac** (o cluster não é acessível da UFSC)
