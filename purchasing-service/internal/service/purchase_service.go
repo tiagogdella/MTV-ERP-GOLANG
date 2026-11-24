@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -17,6 +19,7 @@ import (
 	"gorm.io/gorm"
 
 	"mtv-erp/purchasing-service/internal/db"
+	"mtv-erp/purchasing-service/internal/interceptors"
 	catalogv1 "mtv-erp/purchasing-service/internal/pb/catalog/v1"
 	purchasingv1 "mtv-erp/purchasing-service/internal/pb/purchasing/v1"
 )
@@ -129,8 +132,8 @@ func (s *PurchaseService) CreatePurchase(ctx context.Context, input CreatePurcha
 		kgByItem = append(kgByItem, kg)
 	}
 
-	event, err := buildPurchaseCreatedEvent(purchase, items, kgByItem) // NOVO
-	if err != nil {                                                    // NOVO
+	event, err := buildPurchaseCreatedEvent(ctx, purchase, items, kgByItem) // NOVO
+	if err != nil {                                                         // NOVO
 		return nil, status.Errorf(codes.Internal, "falha ao montar o evento da compra: %v", err) // NOVO
 	} // NOVO
 
@@ -197,7 +200,7 @@ func translateCatalogError(err error, prefix string) error {
 	}
 }
 
-func buildPurchaseCreatedEvent(purchase *db.Purchase, items []db.PurchaseItem, kgByItem []decimal.Decimal) (*db.OutboxEvent, error) {
+func buildPurchaseCreatedEvent(ctx context.Context, purchase *db.Purchase, items []db.PurchaseItem, kgByItem []decimal.Decimal) (*db.OutboxEvent, error) {
 	eventItems := make([]*purchasingv1.PurchaseCreatedItem, 0, len(items))
 	for i, item := range items {
 		eventItems = append(eventItems, &purchasingv1.PurchaseCreatedItem{
@@ -221,9 +224,16 @@ func buildPurchaseCreatedEvent(purchase *db.Purchase, items []db.PurchaseItem, k
 		return nil, err
 	}
 
+	// Guarda a correlação da requisição que lançou a compra (itens 8.2 e 8.4):
+	// o relay roda depois, em outra goroutine, e precisa disso para continuar o trace.
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+
 	return &db.OutboxEvent{
-		ID:        event.EventId,
-		EventType: purchaseCreatedEventType,
-		Payload:   payload,
+		ID:          event.EventId,
+		EventType:   purchaseCreatedEventType,
+		Payload:     payload,
+		RequestID:   interceptors.RequestIDFromContext(ctx),
+		Traceparent: carrier.Get("traceparent"),
 	}, nil
 }

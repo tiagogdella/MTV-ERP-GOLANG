@@ -36,8 +36,10 @@ type Client struct {
 
 func NewClient(baseURL string, timeout time.Duration) *Client {
 	return &Client{
-		baseURL:    baseURL,
-		httpClient: &http.Client{},
+		baseURL: baseURL,
+		// Item 7.1: timeout também no http.Client (não só no context) — teto de
+		// segurança caso alguém chame sem deadline. Cobre conexão + leitura do body.
+		httpClient: &http.Client{Timeout: timeout},
 		timeout:    timeout,
 	}
 }

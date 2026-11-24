@@ -19,6 +19,7 @@ import (
 // @Failure 400 {object} json.ErrorResponse
 // @Failure 401 {object} json.ErrorResponse
 // @Failure 422 {object} json.ErrorResponse
+// @Failure 429 {object} json.ErrorResponse "muitas tentativas (rate limit por IP)"
 // @Router /auth/login [post]
 func HandleLogin(authClient authv1.AuthServiceClient) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

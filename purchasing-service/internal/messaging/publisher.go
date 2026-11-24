@@ -8,6 +8,10 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+
+	"mtv-erp/purchasing-service/internal/interceptors"
 )
 
 const ContentTypeProtobuf = "application/x-protobuf"
@@ -109,6 +113,7 @@ func (p *Publisher) Publish(ctx context.Context, eventID, eventType string, payl
 	}
 
 	confirm, err := p.ch.PublishWithDeferredConfirmWithContext(ctx, p.exchange, eventType, true, false, amqp.Publishing{
+		Headers:      correlationHeaders(ctx),
 		ContentType:  ContentTypeProtobuf,
 		DeliveryMode: amqp.Persistent,
 		MessageId:    eventID,
@@ -171,4 +176,19 @@ func (p *Publisher) closeLocked() error {
 	p.ch = nil
 	p.returns = nil
 	return err
+}
+
+// correlationHeaders leva o traceparent (item 8.4) e o x-request-id (item 8.2)
+// do context para os headers AMQP — o consumidor continua o mesmo trace.
+func correlationHeaders(ctx context.Context) amqp.Table {
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	headers := amqp.Table{}
+	for k, v := range carrier {
+		headers[k] = v
+	}
+	if id := interceptors.RequestIDFromContext(ctx); id != "" {
+		headers[interceptors.RequestIDKey] = id
+	}
+	return headers
 }

@@ -13,7 +13,10 @@ import (
 	"github.com/shopspring/decimal"
 	"google.golang.org/protobuf/proto"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"mtv-erp/inventory-service/internal/db"
+	"mtv-erp/inventory-service/internal/interceptors"
 	"mtv-erp/inventory-service/internal/messaging"
 	purchasingv1 "mtv-erp/inventory-service/internal/pb/purchasing/v1"
 )
@@ -54,7 +57,9 @@ func (h *PurchaseCreatedHandler) Handle(ctx context.Context, body []byte) error 
 		return fmt.Errorf("falha ao criar lotes do evento %s: %w", event.EventId, err)
 	}
 
-	slog.Info("evento PurchaseCreated processado",
+	slog.InfoContext(ctx, "evento PurchaseCreated processado",
+		"request_id", interceptors.RequestIDFromContext(ctx),
+		"trace_id", trace.SpanContextFromContext(ctx).TraceID().String(),
 		"event_id", event.EventId,
 		"purchase_id", event.PurchaseId,
 		"lots_created", created,

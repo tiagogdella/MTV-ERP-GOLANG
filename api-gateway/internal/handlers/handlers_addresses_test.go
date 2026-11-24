@@ -34,6 +34,7 @@ func TestHandleGetAddress(t *testing.T) {
 		{"CEP não encontrado (negócio)", fakeAddressLookup{err: viacep.ErrNotFound}, http.StatusNotFound, "CEP não encontrado"},
 		{"ViaCEP lento (infra)", fakeAddressLookup{err: viacep.ErrTimeout}, http.StatusGatewayTimeout, "não respondeu a tempo"},
 		{"ViaCEP fora do ar (infra)", fakeAddressLookup{err: fmt.Errorf("%w: connection refused", viacep.ErrUnavailable)}, http.StatusBadGateway, "indisponível"},
+		{"circuito aberto sem cache (infra)", fakeAddressLookup{err: viacep.ErrCircuitOpen}, http.StatusServiceUnavailable, "preencha o endereço manualmente"},
 	}
 
 	for _, tt := range tests {

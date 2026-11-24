@@ -30,6 +30,8 @@ type OutboxEvent struct {
 	Payload     []byte `gorm:"type:bytea;not null"`
 	CreatedAt   time.Time
 	PublishedAt *time.Time
+	RequestID   string `gorm:"not null;default:''"`
+	Traceparent string `gorm:"not null;default:''"`
 }
 
 func (OutboxEvent) TableName() string {

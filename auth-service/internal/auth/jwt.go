@@ -29,9 +29,11 @@ func GenerateToken(userID, role, secret string) (string, error) {
 func ValidateToken(tokenString, secret string) (*Claims, error) {
 	claims := &Claims{}
 
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(*jwt.Token) (interface{}, error){
+	// Item 9.3: quem verifica impõe o algoritmo (HS256). Sem WithValidMethods, um
+	// token forjado com "alg":"none" ou outro algoritmo poderia ser aceito.
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(*jwt.Token) (interface{}, error) {
 		return []byte(secret), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
 	}

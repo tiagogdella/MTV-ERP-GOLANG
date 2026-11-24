@@ -12,6 +12,7 @@ import (
 	"mtv-erp/api-gateway/internal/json"
 	"mtv-erp/api-gateway/internal/models"
 )
+
 // 5.2 Interface - para trocar por fake nos testes
 type AddressLookup interface {
 	Lookup(ctx context.Context, cep string) (*viacep.Address, error)
@@ -28,6 +29,7 @@ type AddressLookup interface {
 // @Failure 401 {object} json.ErrorResponse
 // @Failure 404 {object} json.ErrorResponse
 // @Failure 502 {object} json.ErrorResponse
+// @Failure 503 {object} json.ErrorResponse
 // @Failure 504 {object} json.ErrorResponse
 // @Router /addresses/{cep} [get]
 func HandleGetAddress(lookup AddressLookup) http.HandlerFunc {
@@ -59,6 +61,11 @@ func writeAddressError(w http.ResponseWriter, err error) {
 	// Tipo: Negócio | status: 404 | Log: false
 	case errors.Is(err, viacep.ErrNotFound):
 		json.WriteError(w, http.StatusNotFound, err.Error())
+	// Tipo: Infra | status: 503 | Log: true — item 7.2: circuito aberto e sem cache
+	case errors.Is(err, viacep.ErrCircuitOpen):
+		slog.Warn("circuito do ViaCEP aberto, sem endereço em cache", "error", err)
+		w.Header().Set("Retry-After", "30")
+		json.WriteError(w, http.StatusServiceUnavailable, "consulta de CEP temporariamente indisponível; preencha o endereço manualmente")
 	// Tipo: Infra | status: 504 | Log: true
 	case errors.Is(err, viacep.ErrTimeout):
 		slog.Error("timeout consultando ViaCEP", "error", err)

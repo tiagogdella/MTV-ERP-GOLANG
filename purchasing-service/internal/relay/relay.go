@@ -7,7 +7,12 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"mtv-erp/purchasing-service/internal/db"
+	"mtv-erp/purchasing-service/internal/interceptors"
 )
 
 type EventStore interface {
@@ -106,8 +111,13 @@ func (r *Relay) PublishPending(ctx context.Context) (int, error) {
 			return i, ctx.Err()
 		}
 
-		publishCtx, cancel := context.WithTimeout(ctx, r.cfg.PublishTimeout)
+		publishCtx, cancel := context.WithTimeout(eventContext(ctx, event), r.cfg.PublishTimeout)
+		publishCtx, span := tracer.Start(publishCtx, "publish "+event.EventType, trace.WithSpanKind(trace.SpanKindProducer))
 		err := r.publisher.Publish(publishCtx, event.ID, event.EventType, event.Payload)
+		if err != nil {
+			span.RecordError(err)
+		}
+		span.End()
 		cancel()
 		if err != nil {
 			return i, fmt.Errorf("falha ao publicar evento %s: %w", event.ID, err)
@@ -123,4 +133,19 @@ func (r *Relay) PublishPending(ctx context.Context) (int, error) {
 	}
 
 	return len(events), nil
+}
+
+var tracer = otel.Tracer("mtv-erp/purchasing-service/relay")
+
+// eventContext devolve um context com a correlação da requisição que criou o
+// evento (traceparent e request_id gravados na outbox). Assim o span de publish
+// fica filho do span da compra, e o publisher repassa os dois nos headers.
+func eventContext(ctx context.Context, event db.OutboxEvent) context.Context {
+	if event.Traceparent != "" {
+		ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.MapCarrier{"traceparent": event.Traceparent})
+	}
+	if event.RequestID != "" {
+		ctx = interceptors.WithRequestID(ctx, event.RequestID)
+	}
+	return ctx
 }

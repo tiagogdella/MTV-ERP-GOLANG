@@ -99,10 +99,10 @@ func TestMigrations_UpDownUp(t *testing.T) {
 	version, dirty, err := m.Version()
 	require.NoError(t, err)
 	assert.False(t, dirty)
-	assert.Equal(t, uint(3), version)
+	assert.Equal(t, uint(4), version, "atualize ao criar uma migration nova")
 
-	require.NoError(t, m.Steps(-1), "down só da 000003")
-	require.NoError(t, m.Steps(1), "up de novo da 000003")
+	require.NoError(t, m.Steps(-1), "down só da última")
+	require.NoError(t, m.Steps(1), "up de novo da última")
 }
 
 func TestOutboxRepository_FetchUnpublishedOrderAndLimit(t *testing.T) {

@@ -71,7 +71,11 @@ func main() {
 	slog.Info("Conectado ao banco de dados")
 
 	//Abrindo conexão com Catalog
-	catalogConn, err := grpc.NewClient(cfg.CatalogServiceAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	catalogConn, err := grpc.NewClient(cfg.CatalogServiceAddr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),         // item 8.4: leva o traceparent
+		grpc.WithUnaryInterceptor(interceptors.ForwardRequestID()), // item 8.2: leva o x-request-id
+	)
 	if err != nil {
 		slog.Error("falha ao conectar com o catalog-service", "error", err)
 		os.Exit(1)

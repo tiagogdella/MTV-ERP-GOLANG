@@ -10,7 +10,11 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
+	"mtv-erp/inventory-service/internal/interceptors"
 )
 
 const dialTimeout = 5 * time.Second
@@ -172,9 +176,20 @@ func (c *Consumer) declareTopology(ch *amqp.Channel) error {
 }
 
 func (c *Consumer) handle(ctx context.Context, d amqp.Delivery) {
-	log := slog.With("queue", c.cfg.Queue, "message_id", d.MessageId, "redelivered", d.Redelivered)
+	// Itens 8.2/8.4: continua o trace e o request_id de quem publicou (headers AMQP).
+	ctx = otel.GetTextMapPropagator().Extract(ctx, headerCarrier(d.Headers))
+	requestID, _ := d.Headers[interceptors.RequestIDKey].(string)
+	ctx = interceptors.WithRequestID(ctx, requestID)
+	ctx, span := tracer.Start(ctx, "consume "+c.cfg.Queue, trace.WithSpanKind(trace.SpanKindConsumer))
+	defer span.End()
+
+	log := slog.With("queue", c.cfg.Queue, "message_id", d.MessageId, "redelivered", d.Redelivered,
+		"request_id", requestID, "trace_id", span.SpanContext().TraceID().String())
 
 	err := c.safeHandle(ctx, d.Body)
+	if err != nil {
+		span.RecordError(err)
+	}
 	switch {
 	case err == nil:
 		if ackErr := d.Ack(false); ackErr != nil {
@@ -220,4 +235,24 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+var tracer = otel.Tracer("mtv-erp/inventory-service/messaging")
+
+// headerCarrier adapta os headers AMQP ao TextMapCarrier do OpenTelemetry.
+type headerCarrier amqp.Table
+
+func (h headerCarrier) Get(key string) string {
+	v, _ := h[key].(string)
+	return v
+}
+
+func (h headerCarrier) Set(key, value string) { h[key] = value }
+
+func (h headerCarrier) Keys() []string {
+	keys := make([]string, 0, len(h))
+	for k := range h {
+		keys = append(keys, k)
+	}
+	return keys
 }

@@ -275,6 +275,10 @@ paths:
           description: Bad Gateway
           schema:
             $ref: '#/definitions/json.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/json.ErrorResponse'
         "504":
           description: Gateway Timeout
           schema:
@@ -312,6 +316,10 @@ paths:
             $ref: '#/definitions/json.ErrorResponse'
         "422":
           description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/json.ErrorResponse'
+        "429":
+          description: muitas tentativas (rate limit por IP)
           schema:
             $ref: '#/definitions/json.ErrorResponse'
       summary: Autentica e devolve um token JWT

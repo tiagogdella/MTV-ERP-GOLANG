@@ -69,6 +69,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/json.ErrorResponse"
                         }
                     },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/json.ErrorResponse"
+                        }
+                    },
                     "504": {
                         "description": "Gateway Timeout",
                         "schema": {
@@ -122,6 +128,12 @@ const docTemplate = `{
                     },
                     "422": {
                         "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/json.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "muitas tentativas (rate limit por IP)",
                         "schema": {
                             "$ref": "#/definitions/json.ErrorResponse"
                         }
