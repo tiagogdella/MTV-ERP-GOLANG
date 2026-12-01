@@ -5,6 +5,56 @@
 
 ---
 
+## 0. System design em um fluxograma
+
+Visão única do caminho de uma requisição: borda → serviços gRPC → outbox/RabbitMQ → estoque, com os bancos isolados e a observabilidade. Versão visual (com o passo a passo da compra e as garantias por item do professor): artifact "System design ERP MTV".
+
+```mermaid
+flowchart LR
+    U(["Funcionário"]) --> FE["frontend<br/>Nuxt SPA · nginx"]
+
+    subgraph BORDA["api-gateway · a única porta de entrada"]
+        direction TB
+        G1["X-Request-Id · log JSON<br/>span OpenTelemetry"] --> G2["rate limit no login<br/>5 por minuto por IP → 429"]
+        G2 --> G3["JWT do usuário<br/>401 sem token · 403 sem papel"]
+        G3 --> G4["REST → gRPC<br/>+ token de serviço"]
+    end
+    FE -- "HTTP / JSON" --> G1
+
+    subgraph SYNC["serviços de domínio · gRPC síncrono"]
+        direction TB
+        AUTH["auth-service<br/>login · emite token<br/>de serviço Ed25519"]
+        CAT["catalog-service<br/>produtos · unidades<br/>fornecedores · kg"]
+        PUR["purchasing-service<br/>lança a compra"]
+        INV["inventory-service<br/>lotes · movimentações"]
+    end
+    G4 -- "gRPC" --> AUTH
+    G4 -- "gRPC" --> CAT
+    G4 -- "gRPC" --> PUR
+    G4 -- "gRPC" --> INV
+    PUR -- "gRPC · escopo catalog:read" --> CAT
+    G4 -. "HTTP · timeout, retry, circuit breaker" .-> VIA(["ViaCEP<br/>API externa"])
+
+    subgraph ASYNC["assíncrono · RabbitMQ"]
+        direction TB
+        OB[("outbox<br/>mesma transação<br/>da compra")] --> RL["relay a cada 2s<br/>confirm + mandatory"]
+        RL --> EX{{"exchange<br/>purchasing.events<br/>topic"}}
+        EX --> Q[("fila quorum<br/>inventory.purchase-created")]
+        Q -. "inválida ou 150 falhas" .-> DLQ[("dead-letter<br/>queue")]
+    end
+    PUR -- "INSERT compra + itens + evento" --> OB
+    Q -- "consome · ack após commit<br/>idempotente por item" --> INV
+
+    AUTH --- ADB[("auth-db")]
+    CAT --- CDB[("catalog-db")]
+    PUR --- PDB[("purchasing-db")]
+    INV --- IDB[("inventory-db")]
+
+    SYNC -. "traces OTLP · /metrics" .-> OBS(["Jaeger · Prometheus"])
+```
+
+---
+
 ## 1. Arquitetura do sistema
 
 Cada serviço tem o **seu** banco (ADR-0002) e ninguém lê o banco do outro. Linha cheia = chamada **síncrona** (gRPC, quem chama espera a resposta). Linha tracejada = **evento** assíncrono (quem publica não espera).
